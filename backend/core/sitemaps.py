@@ -35,6 +35,32 @@ def frontend_slug(slug):
     return quote(slug, safe="-_.~")
 
 
+def parse_frontend_url():
+    """
+    ``settings.FRONTEND_URL`` parsed, or ``ImproperlyConfigured`` if it is not an absolute
+    http(s) URL. The single place that rule lives: sitemaps and the blog RSS feed both
+    build URLs for pages on the SPA, never on the Django host serving them.
+    """
+    parsed = urlparse(settings.FRONTEND_URL or "")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ImproperlyConfigured(
+            "FRONTEND_URL must be an absolute http(s) URL such as "
+            f"'https://example.com' to build sitemap URLs; got {settings.FRONTEND_URL!r}."
+        )
+    return parsed
+
+
+def frontend_base_url():
+    """
+    The SPA's origin (plus any path prefix) without a trailing slash, e.g.
+    ``https://chiz.example``; append ``/blog/<slug>`` etc. to it. Used where a fully
+    absolute URL must be written out by hand (RSS ``<link>``), as opposed to the Sitemap
+    machinery, which takes domain and protocol separately via the mixin below.
+    """
+    parsed = parse_frontend_url()
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/')}"
+
+
 class FrontendDomainSitemapMixin:
     """
     Make a ``Sitemap`` describe pages on the SPA (``settings.FRONTEND_URL``), not on the
@@ -51,13 +77,7 @@ class FrontendDomainSitemapMixin:
     """
 
     def _frontend_url(self):
-        parsed = urlparse(settings.FRONTEND_URL or "")
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ImproperlyConfigured(
-                "FRONTEND_URL must be an absolute http(s) URL such as "
-                f"'https://example.com' to build sitemap URLs; got {settings.FRONTEND_URL!r}."
-            )
-        return parsed
+        return parse_frontend_url()
 
     def get_domain(self, site=None):
         # ``site`` (the Sites framework / request host) is deliberately ignored.

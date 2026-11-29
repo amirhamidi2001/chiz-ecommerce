@@ -5,7 +5,8 @@ import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 
 import Blog from "../pages/Blog";
 import { WithSeo } from "./seoTestUtils";
-import { headCanonicals, headRobots, stubLocationOrigin } from "./seoTestHelpers";
+import { headCanonicals, headHreflangs, headRobots, stubLocationOrigin } from "./seoTestHelpers";
+import { API_BASE_URL } from "../constants/api";
 import { blogAPI } from "../services/api";
 
 // ─── Mock the entire blogAPI module ───────────────────────────────────────────
@@ -534,3 +535,71 @@ describe("Blog canonical link and robots", () => {
   });
 });
 
+// ─── RSS auto-discovery ──────────────────────────────────────────────────────
+// <link rel="alternate" type="application/rss+xml"> lets browsers and feed-reader extensions find
+// the feed. It is served by Django, so it points at the API, not at a SPA route.
+
+describe("Blog RSS auto-discovery link", () => {
+  const ORIGIN = "https://shop.example";
+  let restoreLocation;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    restoreLocation = stubLocationOrigin(ORIGIN);
+    setupDefaultMocks();
+  });
+  afterEach(() => restoreLocation());
+
+  const feedLinks = () =>
+    Array.from(document.querySelectorAll('link[rel="alternate"][type="application/rss+xml"]'));
+
+  const renderBlog = (query = "") =>
+    render(
+      <WithSeo>
+        <MemoryRouter initialEntries={[`/blog${query}`]}>
+          <Blog />
+        </MemoryRouter>
+      </WithSeo>,
+    );
+
+  it("advertises the feed once, with the feed's title and the API's feed URL", async () => {
+    renderBlog();
+
+    await waitFor(() => expect(feedLinks()).toHaveLength(1));
+    const [link] = feedLinks();
+    expect(link.getAttribute("title")).toBe("Chiz | مجله زیبایی");
+    expect(link.getAttribute("href")).toBe(`${API_BASE_URL.replace(/\/+$/, "")}/blog/feed/`);
+  });
+
+  it("points at the backend, not at a SPA path on the site origin", async () => {
+    renderBlog();
+
+    await waitFor(() => expect(feedLinks()).toHaveLength(1));
+    const href = feedLinks()[0].getAttribute("href");
+    expect(href.startsWith(ORIGIN)).toBe(false);
+    expect(href.endsWith("/api/blog/feed/")).toBe(true);
+  });
+
+  it("is still advertised once on a filtered, paginated listing", async () => {
+    renderBlog("?page=2&category=technology");
+
+    await waitFor(() => expect(headCanonicals()).toHaveLength(1));
+    expect(feedLinks()).toHaveLength(1);
+  });
+
+  it("is still advertised once in the noindex search view", async () => {
+    renderBlog("?search=serum");
+
+    await waitFor(() => expect(headRobots()).toEqual(["noindex, follow"]));
+    expect(feedLinks()).toHaveLength(1);
+  });
+
+  it("does not disturb the page's canonical or hreflang tags", async () => {
+    renderBlog();
+
+    await waitFor(() => expect(feedLinks()).toHaveLength(1));
+    expect(headCanonicals()).toEqual([`${ORIGIN}/blog`]);
+    // The feed link is rel=alternate too, but it carries no hreflang.
+    expect(headHreflangs().every((h) => h.hreflang)).toBe(true);
+    expect(headHreflangs().map((h) => h.hreflang)).not.toContain(null);
+  });
+});

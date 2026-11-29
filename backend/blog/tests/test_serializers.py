@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from blog.models import PostProductTag
 from blog.serializers import (
     CategorySerializer,
     CommentCreateSerializer,
@@ -15,7 +16,11 @@ from blog.tests.conftest import (
     PostFactory,
     ReplyFactory,
 )
+from blog.views import PostDetailView
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIRequestFactory
+from shop.tests.factories import ProductFactory, ProductVariantFactory
 
 request_factory = APIRequestFactory()
 
@@ -228,6 +233,7 @@ class TestPostListSerializer:
         "excerpt",
         "cover_image_url",
         "category",
+        "tags",
         "is_featured",
         "views_count",
         "read_time",
@@ -355,3 +361,115 @@ class TestPostDetailSerializer:
         # Both parent and reply are approved
         data = PostDetailSerializer(post).data
         assert data["comments_count"] == 2
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PostDetailSerializer.product_tags  ("shop this look")
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+def tag_product(post, order, note="", thumbnail=None, active_prices=(), inactive=()):
+    """Tag a new product on `post`, creating variants at the given prices."""
+    product = ProductFactory(thumbnail=thumbnail)
+    for price in active_prices:
+        ProductVariantFactory(product=product, price=price, is_active=True)
+    for price in inactive:
+        ProductVariantFactory(product=product, price=price, is_active=False)
+    PostProductTag.objects.create(post=post, product=product, order=order, note=note)
+    return product
+
+
+def serialize_like_the_view(post):
+    """Fetch through the real view queryset (with its prefetches), then serialize."""
+    instance = PostDetailView().get_queryset().get(pk=post.pk)
+    return PostDetailSerializer(instance, context={"request": fake_request()}).data
+
+
+@pytest.mark.django_db
+class TestPostDetailProductTags:
+
+    def test_product_tags_are_ordered_and_fully_serialized(self):
+        post = PostFactory()
+        # Created out of order; the output must follow `order`.
+        serum = tag_product(
+            post,
+            order=2,
+            note="Step 2: Serum",
+            active_prices=[900_000],
+        )
+        cleanser = tag_product(
+            post,
+            order=1,
+            note="Step 1: Cleanser",
+            thumbnail="products/thumbnails/cleanser.jpg",
+            # The cheapest variant is inactive and must NOT win; of the active
+            # ones the lower price (300_000) must.
+            active_prices=[500_000, 300_000],
+            inactive=[100_000],
+        )
+
+        tags = serialize_like_the_view(post)["product_tags"]
+
+        assert [t["product_id"] for t in tags] == [cleanser.pk, serum.pk]
+        first, second = tags
+        assert first == {
+            "product_id": cleanser.pk,
+            "product_name": cleanser.name,
+            "product_slug": cleanser.slug,
+            "product_thumbnail": "http://testserver/media/products/thumbnails/cleanser.jpg",
+            "product_price": 300_000,
+            "note": "Step 1: Cleanser",
+            "order": 1,
+        }
+        assert second["note"] == "Step 2: Serum"
+        assert second["order"] == 2
+        assert second["product_price"] == 900_000
+        assert second["product_thumbnail"] is None  # product has no thumbnail
+
+    def test_price_is_none_when_product_has_no_active_variant(self):
+        post = PostFactory()
+        tag_product(post, order=1, active_prices=[], inactive=[250_000])
+        tag_product(post, order=2)  # no variants at all
+
+        tags = serialize_like_the_view(post)["product_tags"]
+
+        assert [t["product_price"] for t in tags] == [None, None]
+
+    def test_thumbnail_is_none_without_a_request_in_context(self):
+        post = PostFactory()
+        tag_product(post, order=1, thumbnail="products/thumbnails/a.jpg")
+        data = PostDetailSerializer(post).data  # no request -> no absolute URL
+        assert data["product_tags"][0]["product_thumbnail"] is None
+
+    def test_post_without_tagged_products_has_empty_list(self):
+        post = PostFactory()
+        data = serialize_like_the_view(post)
+        assert "product_tags" in data
+        assert data["product_tags"] == []  # not None, not missing
+
+    def test_empty_post_never_queries_the_catalog(self):
+        post = PostFactory()
+        with CaptureQueriesContext(connection) as ctx:
+            serialize_like_the_view(post)
+        catalog_queries = [
+            q["sql"]
+            for q in ctx.captured_queries
+            if "shop_product" in q["sql"]  # shop_product + shop_productvariant
+        ]
+        assert catalog_queries == []
+
+    def test_query_count_does_not_grow_with_number_of_tagged_products(self):
+        small, large = PostFactory(), PostFactory()
+        for i in range(2):
+            tag_product(small, order=i, active_prices=[100_000, 200_000])
+        for i in range(6):
+            tag_product(large, order=i, active_prices=[100_000, 200_000])
+
+        with CaptureQueriesContext(connection) as small_ctx:
+            serialize_like_the_view(small)
+        with CaptureQueriesContext(connection) as large_ctx:
+            serialize_like_the_view(large)
+
+        # 2 tags vs 6 tags: any per-tag query (e.g. a variants lookup per
+        # product) would make these differ.
+        assert len(large_ctx) == len(small_ctx)

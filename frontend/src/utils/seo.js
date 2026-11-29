@@ -3,6 +3,7 @@
 // Pure functions: given API data, return the <title> / meta description strings. They never
 // return "undefined" fragments; when the data needed for a sensible string is missing they
 // return '' and the caller (<Seo>) falls back to the sitewide default.
+import { API_BASE_URL } from '../constants/api';
 import { STORE_NAME } from '../constants/store';
 import { siteOrigin } from './canonical';
 import {
@@ -374,3 +375,12 @@ export function buildProductOpenGraph(product, { origin = currentOrigin() } = {}
 /** Canonical for a product page: the real /product/:slug route, never the query string. */
 export const buildProductCanonical = (product, { origin = currentOrigin() } = {}) =>
   productPageUrl(product, origin);
+
+/**
+ * Where the blog's RSS feed lives. It is a backend URL (the SPA has no /blog/feed route: that path
+ * would be read as a post slug), so it is built from the API base, not from the site origin.
+ *   blogFeedUrl()                              ->  "<VITE_API_BASE_URL>/blog/feed/"
+ *   blogFeedUrl('https://api.chiz.example/api/')  ->  "https://api.chiz.example/api/blog/feed/"
+ */
+export const blogFeedUrl = (apiBaseUrl = API_BASE_URL) =>
+  `${String(apiBaseUrl).replace(/\/+$/, '')}/blog/feed/`;

@@ -1,7 +1,8 @@
 import factory
 import pytest
-from blog.models import Category, Comment, Post
+from blog.models import Category, Comment, Post, Tag
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from rest_framework.test import APIClient, APIRequestFactory
 
 User = get_user_model()
@@ -26,6 +27,14 @@ class CategoryFactory(factory.django.DjangoModelFactory):
     # Unique names prevent IntegrityError in parallel tests
     name = factory.Sequence(lambda n: f"Category {n}")
     # slug is intentionally left blank — model.save() auto-generates it
+
+
+class TagFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = Tag
+
+    name = factory.Sequence(lambda n: f"tag {n}")
+    # slug left blank on purpose — model.save() generates it
 
 
 class PostFactory(factory.django.DjangoModelFactory):
@@ -81,6 +90,19 @@ def make_request(method="get", path="/", data=None):
 
 
 # ─── pytest fixtures ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    """
+    DRF throttle counters (DEFAULT anon rate: 100/min per IP) live in the
+    Redis-backed cache, which outlives each test. Without this, request counts
+    accumulate across the whole blog suite and tests start getting 429s once
+    enough of them hit the API. Same fix as shop/tests/conftest.py.
+    """
+    cache.clear()
+    yield
+    cache.clear()
 
 
 @pytest.fixture

@@ -6,13 +6,14 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .filters import PostFilter
-from .models import Category, Post
+from .models import Category, Post, Tag
 from .pagination import BlogPagination
 from .serializers import (
     CategorySerializer,
     CommentCreateSerializer,
     PostDetailSerializer,
     PostListSerializer,
+    TagWithCountSerializer,
 )
 
 # ─── Categories ───────────────────────────────────────────────────────────────
@@ -32,6 +33,30 @@ class CategoryListView(generics.ListAPIView):
     def get_queryset(self):
         return (
             Category.objects.annotate(
+                post_count=Count("posts", filter=Q(posts__status=Post.Status.PUBLISHED))
+            )
+            .filter(post_count__gt=0)
+            .order_by("name")
+        )
+
+
+# ─── Tags ─────────────────────────────────────────────────────────────────────
+
+
+class TagListView(generics.ListAPIView):
+    """
+    GET /api/blog/tags/
+    Returns all tags that have at least one published post, annotated with the
+    published post count. Same behaviour as CategoryListView.
+    """
+
+    serializer_class = TagWithCountSerializer
+    permission_classes = [AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return (
+            Tag.objects.annotate(
                 post_count=Count("posts", filter=Q(posts__status=Post.Status.PUBLISHED))
             )
             .filter(post_count__gt=0)
@@ -71,8 +96,10 @@ class PostListView(generics.ListAPIView):
     ordering = ["-created_at"]
 
     def get_queryset(self):
-        return Post.objects.filter(status=Post.Status.PUBLISHED).select_related(
-            "author", "category"
+        return (
+            Post.objects.filter(status=Post.Status.PUBLISHED)
+            .select_related("author", "category")
+            .prefetch_related("tags")
         )
 
 
@@ -97,6 +124,8 @@ class PostDetailView(generics.RetrieveAPIView):
             .prefetch_related(
                 "comments",
                 "comments__replies",
+                "tags",
+                "product_tags__product__variants",
             )
         )
 
@@ -130,6 +159,7 @@ class RelatedPostsView(generics.ListAPIView):
             Post.objects.filter(status=Post.Status.PUBLISHED)
             .exclude(pk=post.pk)
             .select_related("author", "category")
+            .prefetch_related("tags")
         )
         if post.category_id:
             related = qs.filter(category=post.category).order_by("-created_at")[:3]

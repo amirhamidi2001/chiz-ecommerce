@@ -28,3 +28,8 @@ export const DEFAULT_DESCRIPTION =
 // is deliberately deferred: backend/docs/adr/0003-hreflang-deferred.md
 export const HREFLANG_SELF = 'fa-ir';
 export const HREFLANG_DEFAULT = 'x-default';
+
+// Blog RSS feed (served by Django: backend/blog/feeds.py, GET <API>/blog/feed/). The title is a
+// COPY of the feed's own <title>, so a reader that shows the discovery link's title and one that
+// shows the channel's agree; backend/blog/tests/test_feeds.py fails if the two drift apart.
+export const BLOG_FEED_TITLE = `${STORE_NAME} | مجله زیبایی`;

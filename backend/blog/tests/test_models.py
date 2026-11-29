@@ -1,13 +1,14 @@
 import pytest
-from blog.models import Category, Comment, Post
+from blog.models import Category, Comment, Post, PostProductTag
 from blog.tests.conftest import (
     CategoryFactory,
     CommentFactory,
     PostFactory,
     ReplyFactory,
 )
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils.text import slugify
+from shop.tests.factories import ProductFactory
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Category
@@ -229,3 +230,102 @@ class TestCommentModel:
         comment = CommentFactory(is_approved=False)
         comment.refresh_from_db()
         assert comment.is_approved is False
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PostProductTag  ("shop this look" product list)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+@pytest.mark.django_db
+class TestPostProductTagModel:
+
+    def test_tags_are_returned_in_order_with_notes(self):
+        post = PostFactory()
+        serum, cleanser, spf = (ProductFactory() for _ in range(3))
+        # Created out of order on purpose: the result must follow `order`,
+        # not insertion order.
+        PostProductTag.objects.create(
+            post=post, product=serum, order=2, note="Step 2: Serum"
+        )
+        PostProductTag.objects.create(post=post, product=spf, order=3)
+        PostProductTag.objects.create(
+            post=post, product=cleanser, order=1, note="Step 1: Cleanser"
+        )
+
+        tags = list(post.product_tags.all())
+
+        assert [t.product for t in tags] == [cleanser, serum, spf]
+        assert [t.order for t in tags] == [1, 2, 3]
+        assert [t.note for t in tags] == ["Step 1: Cleanser", "Step 2: Serum", ""]
+
+    def test_equal_order_values_fall_back_to_creation_order(self):
+        # `order` defaults to 0, so editors who never set it must still get a
+        # stable list rather than whatever Postgres returns for ties.
+        post = PostFactory()
+        products = [ProductFactory() for _ in range(4)]
+        for product in products:
+            PostProductTag.objects.create(post=post, product=product)
+
+        assert [t.product for t in post.product_tags.all()] == products
+
+    def test_order_defaults_to_zero_and_note_to_blank(self):
+        tag = PostProductTag.objects.create(
+            post=PostFactory(), product=ProductFactory()
+        )
+        assert tag.order == 0
+        assert tag.note == ""
+
+    def test_same_product_cannot_be_tagged_twice_on_one_post(self):
+        post = PostFactory()
+        product = ProductFactory()
+        PostProductTag.objects.create(post=post, product=product, order=1)
+
+        with pytest.raises(IntegrityError):
+            with transaction.atomic():
+                PostProductTag.objects.create(post=post, product=product, order=2)
+
+        assert post.product_tags.count() == 1
+
+    def test_same_product_can_be_tagged_on_different_posts(self):
+        product = ProductFactory()
+        PostProductTag.objects.create(post=PostFactory(), product=product)
+        PostProductTag.objects.create(post=PostFactory(), product=product)
+        assert product.blog_mentions.count() == 2
+
+    def test_different_products_can_be_tagged_on_the_same_post(self):
+        post = PostFactory()
+        PostProductTag.objects.create(post=post, product=ProductFactory())
+        PostProductTag.objects.create(post=post, product=ProductFactory())
+        assert post.product_tags.count() == 2
+
+    def test_m2m_accessors_work_through_the_explicit_model(self):
+        post = PostFactory()
+        product = ProductFactory()
+        post.products.add(product, through_defaults={"order": 5, "note": "Hero"})
+
+        tag = post.product_tags.get()
+        assert (tag.product, tag.order, tag.note) == (product, 5, "Hero")
+        assert list(product.tagged_in_posts.all()) == [post]
+
+    def test_str_shows_post_and_product(self):
+        post = PostFactory(title="Night routine")
+        product = ProductFactory(name="Gentle Cleanser")
+        tag = PostProductTag.objects.create(post=post, product=product)
+        assert str(tag) == "Night routine → Gentle Cleanser"
+
+    def test_deleting_post_removes_tags_but_not_products(self):
+        post = PostFactory()
+        product = ProductFactory()
+        PostProductTag.objects.create(post=post, product=product)
+        post.delete()
+        assert PostProductTag.objects.count() == 0
+        product.refresh_from_db()  # still exists
+
+    def test_deleting_product_removes_its_tags_but_not_the_post(self):
+        post = PostFactory()
+        product = ProductFactory()
+        PostProductTag.objects.create(post=post, product=product)
+        product.delete()
+        assert PostProductTag.objects.count() == 0
+        post.refresh_from_db()  # still exists

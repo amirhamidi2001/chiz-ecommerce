@@ -316,6 +316,91 @@ describe("BlogDetails page", () => {
     });
   });
 
+  // ── Shop this look (tagged products) ─────────────────────────────────────
+
+  describe("shop this look", () => {
+    const productTags = [
+      {
+        product_id: 7,
+        product_name: "Gentle Cleanser",
+        product_slug: "gentle-cleanser",
+        product_thumbnail: "http://api.test/media/cleanser.jpg",
+        product_price: 299900,
+        note: "Step 1: Cleanser",
+        order: 1,
+      },
+      {
+        product_id: 3,
+        product_name: "Vitamin C Serum",
+        product_slug: "vitamin-c-serum",
+        product_thumbnail: null,
+        product_price: null, // no active variant
+        note: "",
+        order: 2,
+      },
+    ];
+
+    it("shows the widget with the post's tagged products, in order", async () => {
+      blogAPI.getPost.mockResolvedValue({ data: makePost({ product_tags: productTags }) });
+      blogAPI.getRelatedPosts.mockResolvedValue({ data: [] });
+
+      renderBlogDetails();
+
+      expect(
+        await screen.findByRole("heading", { name: "در این پست ببینید" })
+      ).toBeInTheDocument();
+      const items = within(screen.getByTestId("shop-this-look")).getAllByRole("listitem");
+      expect(items).toHaveLength(2);
+      expect(within(items[0]).getByText("Gentle Cleanser")).toBeInTheDocument();
+      expect(within(items[0]).getByText("Step 1: Cleanser")).toBeInTheDocument();
+      expect(within(items[0]).getByText("29,990 تومان")).toBeInTheDocument();
+      expect(within(items[1]).getByText("Vitamin C Serum")).toBeInTheDocument();
+      expect(within(items[1]).getByText("ناموجود")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["has an empty product_tags list", { product_tags: [] }],
+      ["has no product_tags key at all", {}],
+    ])("renders no widget when the post %s", async (_label, extra) => {
+      blogAPI.getPost.mockResolvedValue({ data: makePost(extra) });
+      blogAPI.getRelatedPosts.mockResolvedValue({ data: [] });
+
+      renderBlogDetails();
+
+      await screen.findByText("Leave a Comment");
+      expect(screen.queryByTestId("shop-this-look")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", { name: "در این پست ببینید" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("sits after the article body and before the comment form", async () => {
+      blogAPI.getPost.mockResolvedValue({ data: makePost({ product_tags: productTags }) });
+      blogAPI.getRelatedPosts.mockResolvedValue({ data: [] });
+
+      renderBlogDetails();
+
+      const widget = await screen.findByTestId("shop-this-look");
+      const body = screen.getByText("Body content of the post.");
+      const commentForm = screen.getByText("Leave a Comment");
+      expect(body.compareDocumentPosition(widget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(widget.compareDocumentPosition(commentForm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("does not touch the related-posts section", async () => {
+      blogAPI.getPost.mockResolvedValue({ data: makePost({ product_tags: productTags }) });
+      blogAPI.getRelatedPosts.mockResolvedValue({
+        data: [makeRelatedPost({ id: 21, title: "Related One" })],
+      });
+
+      renderBlogDetails();
+
+      expect(await screen.findByRole("heading", { name: "Related Posts" })).toBeInTheDocument();
+      expect(screen.getByText("Related One")).toBeInTheDocument();
+      expect(screen.getByTestId("shop-this-look")).toBeInTheDocument();
+    });
+  });
+
   // ── Comment form — success ───────────────────────────────────────────────
 
   describe("comment form — successful submission", () => {

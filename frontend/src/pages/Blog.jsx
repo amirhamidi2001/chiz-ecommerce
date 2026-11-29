@@ -2,7 +2,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { blogAPI } from "../services/api";
+import { Helmet } from "react-helmet-async";
 import Seo from "../components/Seo";
+import { BLOG_FEED_TITLE } from "../constants/seo";
+import { blogFeedUrl } from "../utils/seo";
 import { buildBlogCanonical } from "../utils/canonical";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -220,6 +223,17 @@ const Blog = () => {
         }
         robots={isSearchView ? "noindex, follow" : undefined}
       />
+      {/* RSS auto-discovery for browsers and feed-reader extensions. Its own <Helmet> because <Seo>
+          only emits a fixed tag set; it overrides nothing, so helmet-async 3's lack of
+          de-duplication is not a concern. The feed is a backend URL (see blogFeedUrl). */}
+      <Helmet>
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title={BLOG_FEED_TITLE}
+          href={blogFeedUrl()}
+        />
+      </Helmet>
 
       {/* ── Breadcrumb ────────────────────────────────────────────────── */}
       <div className="bg-gray-50 py-12 border-b">

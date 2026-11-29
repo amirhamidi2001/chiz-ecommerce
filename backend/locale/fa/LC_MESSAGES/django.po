@@ -195,6 +195,12 @@ msgstr "منتشر شده"
 msgid "Estimated reading time in minutes"
 msgstr "زمان تقریبی مطالعه (به دقیقه)"
 
+#: blog/models.py:118
+msgid ""
+"Optional short annotation, e.g. 'Step 1: Cleanser' or 'Featured shade: 320'."
+msgstr ""
+"توضیح کوتاه اختیاری، مثلاً «مرحله 1: پاک‌کننده» یا «رنگ معرفی‌شده: 320»."
+
 #: blog/serializers.py:56
 msgid "Parent comment does not belong to this post."
 msgstr "نظری که به آن پاسخ داده‌اید متعلق به این نوشته نیست."

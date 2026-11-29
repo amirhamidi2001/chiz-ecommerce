@@ -26,6 +26,35 @@ class Category(models.Model):
         return self.name
 
 
+class Tag(models.Model):
+    """
+    Fine-grained, multi-valued label on a post. Complements Category, which is
+    the single coarse classification (Post.category FK).
+    """
+
+    name = models.CharField(max_length=50, unique=True)
+    slug = models.SlugField(max_length=60, unique=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            # Same slug path as Category/Post (ADR 0002). The collision loop is
+            # kept even though `name` is unique: two different names can still
+            # transliterate to the same slug (e.g. "Skincare" / "skincare",
+            # or Persian spellings that differ only by normalised characters).
+            self.slug = unique_slug(
+                Tag,
+                persian_slugify(self.name, max_length=slug_base_length(Tag)) or "tag",
+                pk=self.pk,
+            )
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class Post(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", _("Draft")
@@ -57,6 +86,21 @@ class Post(models.Model):
         db_index=True,
     )
     is_featured = models.BooleanField(default=False, db_index=True)
+    # "Shop this look": products featured in the post, with per-link order and
+    # note stored on the explicit through model. `through` is a string because
+    # PostProductTag is defined below (it needs Post for its own FK).
+    # NOTE: `post.products.all()` is ordered by Product's Meta.ordering, NOT by
+    # the through model's. Anything that renders the curated list must read
+    # `post.product_tags` (ordered by `order`), never `post.products`.
+    products = models.ManyToManyField(
+        "shop.Product",
+        through="PostProductTag",
+        related_name="tagged_in_posts",
+        blank=True,
+    )
+    # Plain M2M (no through model): tags carry no per-link order or metadata,
+    # unlike products (PostProductTag).
+    tags = models.ManyToManyField(Tag, related_name="posts", blank=True)
     views_count = models.PositiveIntegerField(default=0)
     # Auto-calculated on save, ~200 words/min
     read_time = models.PositiveSmallIntegerField(
@@ -84,6 +128,40 @@ class Post(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class PostProductTag(models.Model):
+    """
+    A product featured in a post, with its position and an optional caption
+    ("Step 1: Cleanser"). Explicit through model for Post.products so the
+    curated list keeps its order and can carry per-link metadata.
+    """
+
+    post = models.ForeignKey(
+        Post, on_delete=models.CASCADE, related_name="product_tags"
+    )
+    product = models.ForeignKey(
+        "shop.Product", on_delete=models.CASCADE, related_name="blog_mentions"
+    )
+    order = models.PositiveSmallIntegerField(default=0)
+    note = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text=_(
+            "Optional short annotation, e.g. 'Step 1: Cleanser' or "
+            "'Featured shade: 320'."
+        ),
+    )
+
+    class Meta:
+        # `id` is the tiebreaker: `order` defaults to 0, so an editor who never
+        # sets it would otherwise get an arbitrary (and unstable) order from
+        # Postgres for rows with equal `order`.
+        ordering = ["order", "id"]
+        unique_together = ("post", "product")
+
+    def __str__(self):
+        return f"{self.post.title} → {self.product.name}"
 
 
 class Comment(models.Model):

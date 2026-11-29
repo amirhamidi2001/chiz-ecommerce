@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { blogAPI, parseErrors } from "../services/api";
+import ShopThisLook from "../components/ShopThisLook";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -391,6 +392,9 @@ const BlogDetails = () => {
           />
         </div>
       </section>
+
+      {/* ── Shop This Look (tagged products; renders nothing when none) ── */}
+      <ShopThisLook tags={post.product_tags} />
 
       {/* ── Author Bio ───────────────────────────────────────────────── */}
       {post.author && (

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/api';
 
 // ─── Base instance ─────────────────────────────────────────────────────────
 // withCredentials is required for the anonymous/session-based cart
@@ -12,7 +13,7 @@ import axios from 'axios';
 // core/settings/development.py and production.py — verified, not
 // assumed) — this was the one missing half.
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api',
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
   withCredentials: true,
 });

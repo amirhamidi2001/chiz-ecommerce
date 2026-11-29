@@ -1,6 +1,8 @@
 // Task 15.1.1.2: page-specific <title>/<meta description> builders.
 import { describe, it, expect } from 'vitest';
 import { STORE_NAME } from '../../constants/store';
+import { API_BASE_URL } from '../../constants/api';
+import { BLOG_FEED_TITLE } from '../../constants/seo';
 import {
   META_DESCRIPTION_MAX,
   buildListingDescription,
@@ -15,6 +17,7 @@ import {
   buildSearchTitle,
   findCategoryName,
   truncateAtWord,
+  blogFeedUrl,
 } from '../seo';
 
 // Persian text full of ZWNJ-joined words («می‌کند», «دسته‌بندی»), the risky case for splitting.
@@ -319,5 +322,31 @@ describe('buildListingHeading', () => {
     expect(buildListingTitle({ categoryName: 'مراقبت پوست' })).toBe(
       `${buildListingHeading({ categoryName: 'مراقبت پوست' })} | ${STORE_NAME}`,
     );
+  });
+});
+
+describe('blogFeedUrl', () => {
+  it('is the API base plus /blog/feed/', () => {
+    expect(blogFeedUrl('https://api.chiz.example/api')).toBe('https://api.chiz.example/api/blog/feed/');
+  });
+
+  it('does not double the slash when the base ends with one (or several)', () => {
+    expect(blogFeedUrl('https://api.chiz.example/api/')).toBe('https://api.chiz.example/api/blog/feed/');
+    expect(blogFeedUrl('https://api.chiz.example/api///')).toBe('https://api.chiz.example/api/blog/feed/');
+  });
+
+  it('defaults to the same API base the axios instance uses', () => {
+    expect(blogFeedUrl()).toBe(`${API_BASE_URL.replace(/\/+$/, '')}/blog/feed/`);
+  });
+
+  it('is a backend URL: never the SPA\'s /blog/feed (that path would be read as a post slug)', () => {
+    expect(blogFeedUrl('https://api.chiz.example/api')).toContain('/api/blog/feed/');
+  });
+});
+
+describe('BLOG_FEED_TITLE', () => {
+  it('is the brand name plus the blog name, matching the feed\'s own <title>', () => {
+    expect(BLOG_FEED_TITLE).toBe(`${STORE_NAME} | مجله زیبایی`);
+    expect(BLOG_FEED_TITLE).toBe('Chiz | مجله زیبایی');
   });
 });

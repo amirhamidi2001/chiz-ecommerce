@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Category, Comment, Post
+from .models import Category, Comment, Post, PostProductTag, Tag
 
 
 @admin.register(Category)
@@ -13,6 +13,14 @@ class CategoryAdmin(admin.ModelAdmin):
     search_fields = ["name"]
 
 
+@admin.register(Tag)
+class TagAdmin(admin.ModelAdmin):
+    list_display = ["name", "slug"]
+    # No prepopulated slug (same reason as Category): save() builds it with
+    # persian_slugify (ADR 0002).
+    search_fields = ["name"]
+
+
 class CommentInline(admin.TabularInline):
     model = Comment
     fk_name = "post"
@@ -21,6 +29,14 @@ class CommentInline(admin.TabularInline):
     fields = ["name", "email", "body", "is_approved", "created_at", "parent"]
     can_delete = True
     show_change_link = True
+
+
+class PostProductTagInline(admin.TabularInline):
+    model = PostProductTag
+    extra = 1
+    # Needs ProductAdmin.search_fields (set: name, slug, ...).
+    autocomplete_fields = ["product"]
+    fields = ["product", "order", "note"]
 
 
 @admin.register(Post)
@@ -49,7 +65,8 @@ class PostAdmin(admin.ModelAdmin):
     ]
     date_hierarchy = "created_at"
     ordering = ["-created_at"]
-    inlines = [CommentInline]
+    inlines = [PostProductTagInline, CommentInline]
+    filter_horizontal = ("tags",)
 
     fieldsets = (
         (
@@ -70,6 +87,7 @@ class PostAdmin(admin.ModelAdmin):
             {
                 "fields": (
                     "category",
+                    "tags",
                     "status",
                     "is_featured",
                     "published_at",

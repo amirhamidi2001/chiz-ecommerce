@@ -1,7 +1,7 @@
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
-from .models import Category, Comment, Post
+from .models import Category, Comment, Post, PostProductTag, Tag
 
 # ─── Category ─────────────────────────────────────────────────────────────────
 
@@ -12,6 +12,26 @@ class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "name", "slug", "post_count"]
+
+
+# ─── Tags ─────────────────────────────────────────────────────────────────────
+
+
+class TagSerializer(serializers.ModelSerializer):
+    """Nested representation of a tag on a post."""
+
+    class Meta:
+        model = Tag
+        fields = ["id", "name", "slug"]
+
+
+class TagWithCountSerializer(TagSerializer):
+    """Tag-browsing representation; `post_count` comes from the view annotation."""
+
+    post_count = serializers.IntegerField(read_only=True)
+
+    class Meta(TagSerializer.Meta):
+        fields = TagSerializer.Meta.fields + ["post_count"]
 
 
 # ─── Comments ─────────────────────────────────────────────────────────────────
@@ -68,6 +88,7 @@ class PostListSerializer(serializers.ModelSerializer):
     """
 
     category = CategorySerializer(read_only=True)
+    tags = TagSerializer(many=True, read_only=True)
     cover_image_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -79,6 +100,7 @@ class PostListSerializer(serializers.ModelSerializer):
             "excerpt",
             "cover_image_url",
             "category",
+            "tags",
             "is_featured",
             "views_count",
             "read_time",
@@ -94,6 +116,41 @@ class PostListSerializer(serializers.ModelSerializer):
         return request.build_absolute_uri(url) if request else url
 
 
+class PostProductTagSerializer(serializers.ModelSerializer):
+    """One entry of a post's curated "shop this look" product list."""
+
+    product_id = serializers.IntegerField(source="product.id", read_only=True)
+    product_name = serializers.CharField(source="product.name", read_only=True)
+    product_slug = serializers.CharField(source="product.slug", read_only=True)
+    product_thumbnail = serializers.SerializerMethodField()
+    product_price = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PostProductTag
+        fields = [
+            "product_id",
+            "product_name",
+            "product_slug",
+            "product_thumbnail",
+            "product_price",
+            "note",
+            "order",
+        ]
+
+    def get_product_thumbnail(self, obj):
+        request = self.context.get("request")
+        if obj.product.thumbnail and request:
+            return request.build_absolute_uri(obj.product.thumbnail.url)
+        return None
+
+    def get_product_price(self, obj):
+        # The storefront's "starting at" price (cheapest ACTIVE variant, Rial),
+        # or None when there is no active variant. Product.lowest_active_price
+        # reads the prefetched `variants`; a `.filter(is_active=True)` here would
+        # bypass the prefetch cache and cost one query per tagged product.
+        return obj.product.lowest_active_price
+
+
 class PostDetailSerializer(PostListSerializer):
     """
     Full serializer for the post detail endpoint — includes content and comments.
@@ -101,12 +158,15 @@ class PostDetailSerializer(PostListSerializer):
 
     comments = serializers.SerializerMethodField()
     comments_count = serializers.SerializerMethodField()
+    # Ordered by PostProductTag.Meta.ordering; always a list ([] when none).
+    product_tags = PostProductTagSerializer(many=True, read_only=True)
 
     class Meta(PostListSerializer.Meta):
         fields = PostListSerializer.Meta.fields + [
             "content",
             "comments_count",
             "comments",
+            "product_tags",
         ]
 
     def get_comments(self, obj):
