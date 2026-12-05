@@ -4,17 +4,17 @@ import io
 import os
 
 import pytest
+from core.validators import validate_uploaded_image
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
-from PIL import Image
+from PIL import Image, ImageFile
 from rest_framework import status
 from rest_framework.test import APIRequestFactory
 from shop.models import Review, ReviewImage
 from shop.serializers import ReviewSerializer
 from shop.tests.factories import ProductFactory, ReviewFactory
 from shop.tests.test_review_moderation import _order_for
-from shop.validators import validate_review_image
 
 pytestmark = pytest.mark.django_db
 
@@ -37,7 +37,12 @@ def _image_file(name="photo.png", fmt="PNG", content_type=None, size=(64, 64)):
 
 
 def _stored_files(root):
-    return [p for p in root.rglob("*") if p.is_file()]
+    # Uploaded originals only — imagekit's generated thumbnails live under CACHE/.
+    return [
+        p
+        for p in root.rglob("*")
+        if p.is_file() and "CACHE" not in p.relative_to(root).parts
+    ]
 
 
 def _post(client, product, images=None, **extra):
@@ -185,7 +190,7 @@ class TestImageValidation:
     def test_oversized_image_is_rejected(
         self, auth_client, verified_product, monkeypatch
     ):
-        monkeypatch.setattr("shop.validators.REVIEW_IMAGE_MAX_BYTES", 100)
+        monkeypatch.setattr("shop.serializers.REVIEW_PHOTO_MAX_MB", 100 / (1024 * 1024))
 
         res = _post(auth_client, verified_product, [_image_file()])
 
@@ -194,20 +199,20 @@ class TestImageValidation:
         assert Review.objects.count() == 0
 
 
-class TestValidateReviewImageUnit:
+class TestSharedValidatorOnReviewPhotos:
     @pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
     def test_accepts_allowed_formats(self, fmt):
-        validate_review_image(_image_file(f"x.{fmt.lower()}", fmt))
+        validate_uploaded_image(_image_file(f"x.{fmt.lower()}", fmt))
 
     def test_rejects_garbage_regardless_of_name_and_content_type(self):
         fake = SimpleUploadedFile("x.png", b"\x00\x01\x02", content_type="image/png")
         with pytest.raises(DjangoValidationError) as exc:
-            validate_review_image(fake)
+            validate_uploaded_image(fake)
         assert exc.value.code == "invalid_image"
 
     def test_rewinds_file_after_checking(self):
         f = _image_file()
-        validate_review_image(f)
+        validate_uploaded_image(f)
         assert f.tell() == 0
 
 
@@ -248,3 +253,121 @@ class TestReviewSerializerOutput:
         assert res.status_code == status.HTTP_200_OK
         assert [r["id"] for r in res.data["reviews"]] == [approved.id]
         assert len(res.data["reviews"][0]["images"]) == 1
+
+
+class TestReviewPhotoContentValidation:
+    """
+    The review endpoint takes a LIST of photos, so the shared content-based
+    validator runs once per item. DRF's child ImageField only proves Pillow can
+    open each file; the cases below are the ones only the shared validator
+    catches (formats, truncation, pixel count, size) — real requests, real limits.
+    """
+
+    @pytest.fixture(autouse=True)
+    def tolerant_pillow(self, monkeypatch):
+        # The harsher state: weasyprint (imported once a worker renders a PDF)
+        # turns Pillow's tolerance for truncated files ON process-wide.
+        monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
+
+    @staticmethod
+    def _gif():
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), "red").save(buf, "GIF")
+        return SimpleUploadedFile("x.jpg", buf.getvalue(), content_type="image/jpeg")
+
+    @staticmethod
+    def _truncated_jpeg():
+        buf = io.BytesIO()
+        img = Image.frombytes("RGB", (300, 300), os.urandom(300 * 300 * 3))
+        img.save(buf, "JPEG")
+        data = buf.getvalue()
+        return SimpleUploadedFile(
+            "cut.jpg", data[: int(len(data) * 0.6)], content_type="image/jpeg"
+        )
+
+    @staticmethod
+    def _pixel_bomb():
+        import struct
+        import zlib
+
+        def chunk(kind, body):
+            crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+        header = struct.pack(">IIBBBBB", 7000, 7000, 8, 0, 0, 0, 0)
+        data = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"\x00\x00"))
+            + chunk(b"IEND", b"")
+        )
+        return SimpleUploadedFile("bomb.png", data, content_type="image/png")
+
+    @pytest.mark.parametrize(
+        "make_bad, expected",
+        [
+            ("_gif", "Unsupported image format: GIF"),
+            ("_truncated_jpeg", "not an image or is corrupted"),
+            ("_pixel_bomb", "megapixels"),
+        ],
+    )
+    def test_bad_photo_is_rejected_and_nothing_is_saved(
+        self, auth_client, verified_product, media_root, make_bad, expected
+    ):
+        res = _post(auth_client, verified_product, [getattr(self, make_bad)()])
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+        assert expected in str(res.data["images"])
+        assert Review.objects.count() == 0
+        assert ReviewImage.objects.count() == 0
+        assert _stored_files(media_root) == []
+
+    def test_one_bad_photo_in_the_list_rejects_the_whole_review(
+        self, auth_client, verified_product, media_root
+    ):
+        files = [_image_file("ok1.png"), self._gif(), _image_file("ok2.png")]
+        res = _post(auth_client, verified_product, files)
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+        assert Review.objects.count() == 0
+        assert _stored_files(media_root) == []
+
+    def test_photo_over_the_real_5_mb_limit_is_rejected(
+        self, auth_client, verified_product, media_root
+    ):
+        big = _image_file("big.png", size=(1450, 1450))  # ~6.3 MB of noise
+        assert big.size > 5 * 1024 * 1024
+        res = _post(auth_client, verified_product, [big])
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+        assert "under 5 MB" in str(res.data["images"])
+        assert Review.objects.count() == 0
+        assert _stored_files(media_root) == []
+
+    def test_every_photo_goes_through_the_shared_validator(
+        self, auth_client, verified_product, monkeypatch
+    ):
+        from core import validators
+
+        calls = []
+        real = validators.validate_uploaded_image
+
+        def spy(value, max_mb=validators.MAX_IMAGE_SIZE_MB):
+            calls.append(max_mb)
+            return real(value, max_mb)
+
+        monkeypatch.setattr("shop.serializers.validate_uploaded_image", spy)
+        res = _post(
+            auth_client, verified_product, [_image_file(f"{i}.png") for i in range(3)]
+        )
+        assert res.status_code == status.HTTP_201_CREATED
+        assert calls == [validators.REVIEW_PHOTO_MAX_MB] * 3
+
+    def test_stored_review_photo_is_complete(
+        self, auth_client, verified_product, media_root
+    ):
+        res = _post(
+            auth_client, verified_product, [_image_file("p.png", size=(80, 60))]
+        )
+        assert res.status_code == status.HTTP_201_CREATED
+        (stored,) = _stored_files(media_root)
+        with Image.open(stored) as img:
+            img.load()  # raises if validation had consumed/truncated the stream
+            assert img.size == (80, 60)

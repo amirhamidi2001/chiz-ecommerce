@@ -7,6 +7,13 @@ import Seo from "../components/Seo";
 import { BLOG_FEED_TITLE } from "../constants/seo";
 import { blogFeedUrl } from "../utils/seo";
 import { buildBlogCanonical } from "../utils/canonical";
+import ResponsiveImage from "../components/ResponsiveImage";
+import { postCoverSources } from "../utils/blogImages";
+import {
+  SIZES_BLOG_FEATURED,
+  SIZES_BLOG_CARD_IN_MAIN,
+  SIZES_BLOG_GRID_3,
+} from "../constants/imageSizes";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -21,6 +28,10 @@ const FALLBACK_IMAGES = [
 
 const getPostImage = (post, index = 0) =>
   post?.cover_image_url || FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
+
+// <ResponsiveImage> props for a post cover (card + hero variants, stock fallback).
+const coverProps = (post, index = 0) =>
+  postCoverSources(post, FALLBACK_IMAGES[index % FALLBACK_IMAGES.length]);
 
 const formatDate = (dateStr) => {
   if (!dateStr) return "";
@@ -264,8 +275,10 @@ const Blog = () => {
                 <HeroSkeleton />
               ) : heroPost ? (
                 <article className="relative mb-8 rounded-lg overflow-hidden shadow-lg group">
-                  <img
-                    src={getPostImage(heroPost, 0)}
+                  <ResponsiveImage
+                    {...coverProps(heroPost, 0)}
+                    sizes={SIZES_BLOG_FEATURED}
+                    loading="eager"
                     alt={heroPost.title}
                     className="w-full h-80 object-cover group-hover:scale-105 transition-transform duration-500"
                   />
@@ -311,8 +324,9 @@ const Blog = () => {
                       key={post.id}
                       className="bg-white rounded-lg overflow-hidden shadow-md hover:shadow-lg transition"
                     >
-                      <img
-                        src={getPostImage(post, i + 1)}
+                      <ResponsiveImage
+                        {...coverProps(post, i + 1)}
+                        sizes={SIZES_BLOG_CARD_IN_MAIN}
                         alt={post.title}
                         className="w-full h-48 object-cover"
                       />
@@ -393,6 +407,7 @@ const Blog = () => {
                           <img
                             src={getPostImage(post, i)}
                             alt={post.title}
+                            loading="lazy"
                             className="w-full h-16 object-cover rounded-md"
                           />
                         </div>
@@ -526,8 +541,9 @@ const Blog = () => {
                   className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-xl transition group"
                 >
                   <Link to={`/blog/${post.slug}`}>
-                    <img
-                      src={getPostImage(post, i)}
+                    <ResponsiveImage
+                      {...coverProps(post, i)}
+                      sizes={SIZES_BLOG_GRID_3}
                       alt={post.title}
                       className="w-full h-56 object-cover group-hover:scale-105 transition-transform duration-500"
                     />
@@ -560,6 +576,7 @@ const Blog = () => {
                           <img
                             src={post.author.avatar}
                             alt={post.author.full_name}
+                            loading="lazy"
                             className="w-9 h-9 rounded-full object-cover"
                           />
                         ) : (

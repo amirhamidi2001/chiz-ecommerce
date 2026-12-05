@@ -1,8 +1,17 @@
 from accounts.models import Profile
 from blog.models import Comment, Post
 from contact.models import ContactMessage
+from core.images import image_variant_url
 from core.money import MAX_RIAL_AMOUNT, RIAL_PER_TOMAN
 from core.serializers import RialSerializerField
+from core.validators import (
+    AVATAR_MAX_MB,
+    BLOG_COVER_MAX_MB,
+    BRAND_LOGO_MAX_MB,
+    CATEGORY_IMAGE_MAX_MB,
+    PRODUCT_IMAGE_MAX_MB,
+    validate_uploaded_image,
+)
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -55,12 +64,9 @@ class ProfileSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_avatar_url(self, obj):
-        request = self.context.get("request")
-        if obj.image and hasattr(obj.image, "url"):
-            return (
-                request.build_absolute_uri(obj.image.url) if request else obj.image.url
-            )
-        return None
+        return image_variant_url(
+            obj, "image_avatar", "image", self.context.get("request")
+        )
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):
@@ -87,15 +93,8 @@ class AvatarUploadSerializer(serializers.ModelSerializer):
         fields = ["image"]
 
     def validate_image(self, value):
-        max_mb = 5
-        if value.size > max_mb * 1024 * 1024:
-            raise serializers.ValidationError(
-                _("Image must be under %(max_mb)s MB.") % {"max_mb": max_mb}
-            )
-        allowed = ["image/jpeg", "image/png", "image/webp"]
-        if hasattr(value, "content_type") and value.content_type not in allowed:
-            raise serializers.ValidationError(_("Only JPEG, PNG and WebP are allowed."))
-        return value
+        # Content-based (Pillow), never the client-supplied Content-Type header.
+        return validate_uploaded_image(value, AVATAR_MAX_MB)
 
 
 class ChangePasswordSerializer(serializers.Serializer):
@@ -165,6 +164,10 @@ class AddressSerializer(serializers.ModelSerializer):
 
 class WishlistProductSerializer(serializers.ModelSerializer):
     thumbnail_url = serializers.SerializerMethodField()
+    # All three sizes, so the wishlist grid can build a srcset (Task 20.1.1.4).
+    thumbnail_small_url = serializers.SerializerMethodField()
+    thumbnail_medium_url = serializers.SerializerMethodField()
+    thumbnail_large_url = serializers.SerializerMethodField()
     discount_percent = serializers.IntegerField(read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
 
@@ -177,6 +180,9 @@ class WishlistProductSerializer(serializers.ModelSerializer):
             "price",
             "original_price",
             "thumbnail_url",
+            "thumbnail_small_url",
+            "thumbnail_medium_url",
+            "thumbnail_large_url",
             "rating",
             "reviews_count",
             "is_sale",
@@ -187,14 +193,22 @@ class WishlistProductSerializer(serializers.ModelSerializer):
         ]
 
     def get_thumbnail_url(self, obj):
-        request = self.context.get("request")
-        if obj.thumbnail and hasattr(obj.thumbnail, "url"):
-            return (
-                request.build_absolute_uri(obj.thumbnail.url)
-                if request
-                else obj.thumbnail.url
-            )
-        return None
+        # Wishlist cards are card-sized -> MEDIUM variant.
+        return image_variant_url(
+            obj, "thumbnail_medium", "thumbnail", self.context.get("request")
+        )
+
+    def _variant(self, obj, variant):
+        return image_variant_url(obj, variant, "thumbnail", self.context.get("request"))
+
+    def get_thumbnail_small_url(self, obj):
+        return self._variant(obj, "thumbnail_small")
+
+    def get_thumbnail_medium_url(self, obj):
+        return self._variant(obj, "thumbnail_medium")
+
+    def get_thumbnail_large_url(self, obj):
+        return self._variant(obj, "thumbnail_large")
 
 
 class WishlistSerializer(serializers.ModelSerializer):
@@ -378,17 +392,12 @@ class UserReviewSerializer(serializers.ModelSerializer):
         ]
 
     def get_product_thumbnail(self, obj):
-        request = self.context.get("request")
-        try:
-            if obj.product and obj.product.thumbnail:
-                return (
-                    request.build_absolute_uri(obj.product.thumbnail.url)
-                    if request
-                    else obj.product.thumbnail.url
-                )
-        except Exception:
-            pass
-        return None
+        # Rendered as an ~80px tile in the account reviews tab -> SMALL variant.
+        if not obj.product:
+            return None
+        return image_variant_url(
+            obj.product, "thumbnail_small", "thumbnail", self.context.get("request")
+        )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -445,17 +454,13 @@ class AdminUserSerializer(serializers.ModelSerializer):
             return ""
 
     def get_avatar_url(self, obj):
-        request = self.context.get("request")
         try:
-            if obj.profile.image:
-                return (
-                    request.build_absolute_uri(obj.profile.image.url)
-                    if request
-                    else obj.profile.image.url
-                )
+            profile = obj.profile
         except Exception:
-            pass
-        return None
+            return None
+        return image_variant_url(
+            profile, "image_avatar", "image", self.context.get("request")
+        )
 
     def get_total_orders(self, obj):
         return obj.orders.count()
@@ -518,21 +523,23 @@ class AdminProductSerializer(serializers.ModelSerializer):
         ]
 
     def get_thumbnail_url(self, obj):
-        request = self.context.get("request")
-        if obj.thumbnail and hasattr(obj.thumbnail, "url"):
-            return (
-                request.build_absolute_uri(obj.thumbnail.url)
-                if request
-                else obj.thumbnail.url
-            )
-        return None
+        # Admin table cells are ~48px and the form preview ~80px -> SMALL.
+        # (`thumbnail` above remains the writable original-file field.)
+        return image_variant_url(
+            obj, "thumbnail_small", "thumbnail", self.context.get("request")
+        )
 
     def get_total_sold(self, obj):
         result = obj.order_items.aggregate(t=Sum("quantity"))["t"]
         return result or 0
 
+    # ─── Admin: Categories ────────────────────────────────────────────────────────
 
-# ─── Admin: Categories ────────────────────────────────────────────────────────
+    def validate_thumbnail(self, value):
+        # The original product photo is the source of every thumbnail size.
+        if value is None:  # clearing the image
+            return value
+        return validate_uploaded_image(value, PRODUCT_IMAGE_MAX_MB)
 
 
 class AdminCategorySerializer(serializers.ModelSerializer):
@@ -559,15 +566,16 @@ class AdminCategorySerializer(serializers.ModelSerializer):
         return obj.products.count()
 
     def get_image_url(self, obj):
-        request = self.context.get("request")
-        if obj.image and hasattr(obj.image, "url"):
-            return (
-                request.build_absolute_uri(obj.image.url) if request else obj.image.url
-            )
-        return None
+        return image_variant_url(
+            obj, "image_thumbnail", "image", self.context.get("request")
+        )
 
+    # ─── Admin: Brands ───────────────────────────────────────────────────────────
 
-# ─── Admin: Brands ───────────────────────────────────────────────────────────
+    def validate_image(self, value):
+        if value is None:
+            return value
+        return validate_uploaded_image(value, CATEGORY_IMAGE_MAX_MB)
 
 
 class AdminBrandSerializer(serializers.ModelSerializer):
@@ -583,13 +591,16 @@ class AdminBrandSerializer(serializers.ModelSerializer):
         return obj.products.count()
 
     def get_logo_url(self, obj):
-        request = self.context.get("request")
-        if obj.logo and hasattr(obj.logo, "url"):
-            return request.build_absolute_uri(obj.logo.url) if request else obj.logo.url
-        return None
+        return image_variant_url(
+            obj, "logo_thumbnail", "logo", self.context.get("request")
+        )
 
+    # ─── Admin: Orders ───────────────────────────────────────────────────────────
 
-# ─── Admin: Orders ───────────────────────────────────────────────────────────
+    def validate_logo(self, value):
+        if value is None:
+            return value
+        return validate_uploaded_image(value, BRAND_LOGO_MAX_MB)
 
 
 class AdminOrderListSerializer(serializers.ModelSerializer):
@@ -793,20 +804,20 @@ class AdminPostSerializer(serializers.ModelSerializer):
         return obj.author.email if obj.author else None
 
     def get_cover_image_url(self, obj):
-        request = self.context.get("request")
-        if obj.cover_image and hasattr(obj.cover_image, "url"):
-            return (
-                request.build_absolute_uri(obj.cover_image.url)
-                if request
-                else obj.cover_image.url
-            )
-        return None
+        # Admin table/preview tiles (<=80px) -> list thumbnail variant.
+        return image_variant_url(
+            obj, "cover_image_thumbnail", "cover_image", self.context.get("request")
+        )
 
     def get_comments_count(self, obj):
         return obj.comments.count()
 
+    # ─── Admin: Blog Comments ─────────────────────────────────────────────────────
 
-# ─── Admin: Blog Comments ─────────────────────────────────────────────────────
+    def validate_cover_image(self, value):
+        if value is None:
+            return value
+        return validate_uploaded_image(value, BLOG_COVER_MAX_MB)
 
 
 class AdminCommentSerializer(serializers.ModelSerializer):

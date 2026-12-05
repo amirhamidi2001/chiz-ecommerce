@@ -1,6 +1,9 @@
+from core.images import WebPConversionMixin
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from imagekit.models import ImageSpecField
+from imagekit.processors import ResizeToFill, ResizeToFit
 from shop.text_utils import persian_slugify, slug_base_length, unique_slug
 
 
@@ -55,7 +58,9 @@ class Tag(models.Model):
         return self.name
 
 
-class Post(models.Model):
+class Post(WebPConversionMixin, models.Model):
+    webp_fields = ("cover_image",)
+
     class Status(models.TextChoices):
         DRAFT = "draft", _("Draft")
         PUBLISHED = "published", _("Published")
@@ -65,6 +70,20 @@ class Post(models.Model):
     excerpt = models.TextField(max_length=500, blank=True)
     content = models.TextField()
     cover_image = models.ImageField(upload_to="blog/covers/", blank=True, null=True)
+    # List/card tile (blog listing, related posts, sidebar) and the detail-page
+    # hero. The hero only FITS (object-cover in the page does the final crop).
+    cover_image_thumbnail = ImageSpecField(
+        source="cover_image",
+        processors=[ResizeToFill(600, 400, upscale=False)],
+        format="WEBP",
+        options={"quality": 80},
+    )
+    cover_image_hero = ImageSpecField(
+        source="cover_image",
+        processors=[ResizeToFit(1200, 1200, upscale=False)],
+        format="WEBP",
+        options={"quality": 88},
+    )
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

@@ -16,6 +16,30 @@ import {
 import { addRecentlyViewed } from '../utils/recentlyViewed';
 import { formatToman } from '../utils/money';
 import { formatRating, formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from '../components/ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import {
+  SIZES_PDP_HERO,
+  SIZES_PDP_THUMB,
+  SIZES_RELATED_GRID,
+} from '../constants/imageSizes';
+
+const PDP_PLACEHOLDER = '/assets/img/product/product-3.webp';
+
+// A gallery entry carries the original URL (`src`) plus the server's size
+// variants, so the hero and the thumbnail strip can each build a srcset.
+const galleryImage = (img) => ({
+  src: img.image,
+  small: img.image_small,
+  medium: img.image_medium,
+  large: img.image_large,
+});
+const thumbnailImage = (product) => ({
+  src: product.thumbnail_url || PDP_PLACEHOLDER,
+  small: product.thumbnail_small_url,
+  medium: product.thumbnail_medium_url,
+  large: product.thumbnail_large_url,
+});
 
 // ─── Spinner ──────────────────────────────────────────────────────────────────
 const Spinner = () => (
@@ -67,15 +91,14 @@ const Toast = ({ message, type, onClose }) => {
 
 // ─── Related Product Card ──────────────────────────────────────────────────────
 const RelatedCard = ({ product }) => {
-  const img = product.thumbnail_url || '/assets/img/product/product-2.webp';
   return (
     <div className="group bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-300">
       <div className="relative overflow-hidden">
-        <img
-          src={img}
+        <ResponsiveImage
+          {...productThumbSources(product, '/assets/img/product/product-2.webp')}
+          sizes={SIZES_RELATED_GRID}
           alt={product.name}
           className="w-full h-48 object-cover transition-transform duration-500 group-hover:scale-105"
-          onError={(e) => { e.target.src = '/assets/img/product/product-2.webp'; }}
         />
         {product.is_sale && (
           <span className="absolute top-2 start-2 bg-red-500 text-white text-xs font-semibold px-2 py-0.5 rounded">
@@ -493,9 +516,13 @@ const ProductDetails = () => {
           Array.isArray(fbtRes.data) ? fbtRes.data : fbtRes.data?.results || [],
         );
 
-        const firstImage =
-          data.thumbnail_url ||
-          (data.images?.length ? data.images[0].image : '/assets/img/product/product-3.webp');
+        // Same precedence as before (product thumbnail, else first gallery
+        // image, else placeholder) — now as an entry that carries its variants.
+        const firstImage = data.thumbnail_url
+          ? thumbnailImage(data)
+          : data.images?.length
+            ? galleryImage(data.images[0])
+            : thumbnailImage(data);
         setSelectedImage(firstImage);
         setCurrentIndex(0);
 
@@ -555,8 +582,8 @@ const ProductDetails = () => {
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const allImages = product.images?.length
-    ? product.images.map((img) => img.image)
-    : [product.thumbnail_url || '/assets/img/product/product-3.webp'];
+    ? product.images.map(galleryImage)
+    : [thumbnailImage(product)];
 
   const savings = product.original_price
     ? Number(product.original_price) - Number(product.price)
@@ -670,11 +697,17 @@ const ProductDetails = () => {
             {/* Gallery */}
             <div className="lg:w-7/12">
               <div className="relative bg-gray-100 rounded-2xl overflow-hidden mb-4">
-                <img
-                  src={selectedImage}
+                {/* Above the fold (the LCP image): eager, not lazy. */}
+                <ResponsiveImage
+                  srcSmall={selectedImage?.small}
+                  srcMedium={selectedImage?.medium}
+                  srcLarge={selectedImage?.large}
+                  src={selectedImage?.src}
+                  fallbackSrc={PDP_PLACEHOLDER}
+                  sizes={SIZES_PDP_HERO}
+                  loading="eager"
                   alt={product.name}
                   className="w-full h-auto object-contain max-h-[520px]"
-                  onError={(e) => { e.target.src = '/assets/img/product/product-3.webp'; }}
                 />
                 {allImages.length > 1 && (
                   <>
@@ -708,16 +741,20 @@ const ProductDetails = () => {
                     <button
                       key={idx}
                       onClick={() => handleThumbnail(img, idx)}
-                      className={`border-2 rounded-lg overflow-hidden transition ${selectedImage === img
+                      className={`border-2 rounded-lg overflow-hidden transition ${selectedImage?.src === img.src
                         ? 'border-teal-600'
                         : 'border-transparent hover:border-gray-300'
                         }`}
                     >
-                      <img
-                        src={img}
+                      <ResponsiveImage
+                        srcSmall={img.small}
+                        srcMedium={img.medium}
+                        srcLarge={img.large}
+                        src={img.src}
+                        fallbackSrc="/assets/img/product/product-2.webp"
+                        sizes={SIZES_PDP_THUMB}
                         alt={`Thumb ${idx + 1}`}
                         className="w-full h-20 object-cover"
-                        onError={(e) => { e.target.src = '/assets/img/product/product-2.webp'; }}
                       />
                     </button>
                   ))}

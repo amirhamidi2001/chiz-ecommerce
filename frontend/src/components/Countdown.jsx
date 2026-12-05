@@ -4,6 +4,9 @@ import { Link } from 'react-router-dom';
 import { getProducts } from '../services/api';
 import { formatToman } from '../utils/money';
 import { formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from './ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import { SIZES_SALE_CARD } from '../constants/imageSizes';
 
 // ─── Countdown logic ─────────────────────────────────────────────────────────
 const useCountdown = (targetDate) => {
@@ -40,7 +43,6 @@ const TimeBox = ({ value, label }) => (
 
 // ─── Sale product card (compact) ─────────────────────────────────────────────
 const SaleCard = ({ product }) => {
-  const img = product.thumbnail_url || '/assets/img/product/product-5.webp';
   const full = Math.floor(Number(product.rating));
   const half = Number(product.rating) % 1 >= 0.5;
 
@@ -50,11 +52,11 @@ const SaleCard = ({ product }) => {
       className="bg-white rounded-xl p-4 text-center shadow hover:shadow-lg transition-shadow duration-300 group block"
     >
       <div className="relative overflow-hidden rounded-lg mb-3 h-32 bg-gray-50 flex items-center justify-center">
-        <img
-          src={img}
+        <ResponsiveImage
+          {...productThumbSources(product, '/assets/img/product/product-5.webp')}
+          sizes={SIZES_SALE_CARD}
           alt={product.name}
           className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-110"
-          onError={(e) => { e.target.src = '/assets/img/product/product-5.webp'; }}
         />
         {product.discount_percent > 0 && (
           <span dir="ltr" className="absolute top-2 start-2 bg-red-500 text-white text-xs font-bold px-1.5 py-0.5 rounded">

@@ -720,6 +720,7 @@ const Checkout = () => {
                             <img
                               src={item.product.image}
                               alt={item.product.name}
+                              loading="eager"
                               className="w-full h-full object-cover"
                             />
                           ) : (

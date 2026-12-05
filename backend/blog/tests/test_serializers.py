@@ -232,6 +232,8 @@ class TestPostListSerializer:
         "slug",
         "excerpt",
         "cover_image_url",
+        "cover_image_thumbnail_url",
+        "cover_image_hero_url",
         "category",
         "tags",
         "is_featured",

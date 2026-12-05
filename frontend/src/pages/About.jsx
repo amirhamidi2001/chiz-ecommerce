@@ -139,6 +139,7 @@ const About = () => {
             <img
               src="/assets/img/about/about-wide-1.webp"
               alt="Video Thumbnail"
+              loading="lazy"
               className="w-full h-auto"
             />
             <a

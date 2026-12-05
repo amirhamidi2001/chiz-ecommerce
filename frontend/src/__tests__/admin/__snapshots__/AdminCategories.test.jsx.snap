@@ -49,6 +49,7 @@ exports[`AdminCategories > Snapshot > matches stable snapshot after data loads 1
           <img
             alt=""
             class="w-10 h-10 object-cover rounded-lg border"
+            loading="lazy"
             src="https://cdn.example.com/cat-1.jpg"
           />
         </div>

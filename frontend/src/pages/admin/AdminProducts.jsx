@@ -138,7 +138,7 @@ const ProductModal = ({ product, categories, brands, onClose, onSaved }) => {
               <label className="block text-xs font-semibold text-gray-600 mb-2">Thumbnail</label>
               <div className="flex items-center gap-4">
                 {thumbPreview && (
-                  <img src={thumbPreview} alt="" className="w-20 h-20 object-cover rounded-xl border" />
+                  <img src={thumbPreview} alt="" loading="eager" className="w-20 h-20 object-cover rounded-xl border" />
                 )}
                 <button type="button" onClick={() => thumbRef.current?.click()}
                   className="px-4 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition">
@@ -225,7 +225,7 @@ const AdminProducts = () => {
     {
       key: "thumbnail_url", label: "Image",
       render: (v, row) => (
-        <img src={v || "/assets/img/product/product-1.webp"} alt={row.name}
+        <img src={v || "/assets/img/product/product-1.webp"} alt={row.name} loading="lazy"
           className="w-12 h-12 object-cover rounded-xl border" />
       ),
     },

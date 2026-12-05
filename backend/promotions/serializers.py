@@ -1,3 +1,4 @@
+from core.images import image_variant_url
 from rest_framework import serializers
 from shop.models import Product
 
@@ -19,10 +20,11 @@ class FlashSaleProductSerializer(serializers.ModelSerializer):
         fields = ("id", "name", "slug", "price", "thumbnail_url")
 
     def get_thumbnail_url(self, obj):
+        # Flash-sale product cards are card-sized -> MEDIUM variant.
         request = self.context.get("request")
-        if obj.thumbnail and request:
-            return request.build_absolute_uri(obj.thumbnail.url)
-        return None
+        if not request:
+            return None
+        return image_variant_url(obj, "thumbnail_medium", "thumbnail", request)
 
 
 class ActiveFlashSaleSerializer(serializers.ModelSerializer):

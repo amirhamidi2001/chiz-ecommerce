@@ -1,3 +1,4 @@
+from core.images import image_variant_url
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
@@ -90,6 +91,11 @@ class PostListSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     cover_image_url = serializers.SerializerMethodField()
+    # Both cover sizes (600w card / 1200w hero) so the frontend can build a
+    # srcset; `cover_image_url` stays the single-URL field (card on lists, hero
+    # on the detail page).
+    cover_image_thumbnail_url = serializers.SerializerMethodField()
+    cover_image_hero_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -99,6 +105,8 @@ class PostListSerializer(serializers.ModelSerializer):
             "slug",
             "excerpt",
             "cover_image_url",
+            "cover_image_thumbnail_url",
+            "cover_image_hero_url",
             "category",
             "tags",
             "is_featured",
@@ -108,12 +116,27 @@ class PostListSerializer(serializers.ModelSerializer):
             "published_at",
         ]
 
+    # Which ImageSpecField feeds `cover_image_url`. List/card context by
+    # default; PostDetailSerializer overrides it with the hero variant.
+    cover_image_variant = "cover_image_thumbnail"
+
     def get_cover_image_url(self, obj):
-        if not obj.cover_image:
-            return None
-        request = self.context.get("request")
-        url = obj.cover_image.url
-        return request.build_absolute_uri(url) if request else url
+        return image_variant_url(
+            obj,
+            self.cover_image_variant,
+            "cover_image",
+            self.context.get("request"),
+        )
+
+    def get_cover_image_thumbnail_url(self, obj):
+        return image_variant_url(
+            obj, "cover_image_thumbnail", "cover_image", self.context.get("request")
+        )
+
+    def get_cover_image_hero_url(self, obj):
+        return image_variant_url(
+            obj, "cover_image_hero", "cover_image", self.context.get("request")
+        )
 
 
 class PostProductTagSerializer(serializers.ModelSerializer):
@@ -138,10 +161,11 @@ class PostProductTagSerializer(serializers.ModelSerializer):
         ]
 
     def get_product_thumbnail(self, obj):
+        # "Shop this look" cards are grid-sized -> MEDIUM variant.
         request = self.context.get("request")
-        if obj.product.thumbnail and request:
-            return request.build_absolute_uri(obj.product.thumbnail.url)
-        return None
+        if not request:
+            return None
+        return image_variant_url(obj.product, "thumbnail_medium", "thumbnail", request)
 
     def get_product_price(self, obj):
         # The storefront's "starting at" price (cheapest ACTIVE variant, Rial),
@@ -155,6 +179,9 @@ class PostDetailSerializer(PostListSerializer):
     """
     Full serializer for the post detail endpoint — includes content and comments.
     """
+
+    # Detail page: the larger hero variant instead of the list-card thumbnail.
+    cover_image_variant = "cover_image_hero"
 
     comments = serializers.SerializerMethodField()
     comments_count = serializers.SerializerMethodField()

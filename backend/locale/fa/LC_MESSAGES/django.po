@@ -1149,6 +1149,20 @@ msgstr "یک تصویر معتبر بارگذاری کنید. فایل ارسا�
 msgid "Only JPEG, PNG and WebP images are allowed."
 msgstr "فقط تصاویر با فرمت JPEG، PNG و WebP مجاز هستند."
 
+#: core/validators.py
+#, python-format
+msgid ""
+"Unsupported image format: %(format)s. Only JPEG, PNG and WebP images are "
+"allowed."
+msgstr ""
+"فرمت تصویر پشتیبانی نمی‌شود: %(format)s. فقط تصاویر با فرمت JPEG، PNG و WebP "
+"مجاز هستند."
+
+#: core/validators.py
+#, python-format
+msgid "Image dimensions are too large. Maximum is %(max_mp)s megapixels."
+msgstr "ابعاد تصویر بیش از حد بزرگ است. حداکثر %(max_mp)s مگاپیکسل مجاز است."
+
 #: shop/views.py:610
 msgid "Only verified purchasers can attach photos to a review."
 msgstr "فقط خریداران تأییدشده می‌توانند به دیدگاه خود تصویر پیوست کنند."

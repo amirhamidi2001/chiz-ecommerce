@@ -142,7 +142,7 @@ const PostModal = ({ post, categories, onClose, onSaved }) => {
             <label className="block text-xs font-semibold text-gray-600 mb-2">Cover Image</label>
             <div className="flex items-center gap-4">
               {coverPreview && (
-                <img src={coverPreview} alt="" className="w-20 h-20 object-cover rounded-xl border" />
+                <img src={coverPreview} alt="" loading="eager" className="w-20 h-20 object-cover rounded-xl border" />
               )}
               <button type="button" onClick={() => coverRef.current?.click()}
                 className="px-4 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition">
@@ -382,7 +382,7 @@ const AdminBlog = () => {
     {
       key: "cover_image_url", label: "Cover",
       render: (url) => (
-        <img src={url || "/assets/img/default-blog.jpg"} alt="cover"
+        <img src={url || "/assets/img/default-blog.jpg"} alt="cover" loading="lazy"
           className="w-12 h-12 object-cover rounded-lg border" />
       ),
     },

@@ -6,6 +6,9 @@ import { Link } from 'react-router-dom';
 import { getProducts } from '../services/api';
 import { formatToman } from '../utils/money';
 import { formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from './ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import { SIZES_THUMB_80 } from '../constants/imageSizes';
 
 // ─── Shared Stars ────────────────────────────────────────────────────────────
 const Stars = ({ rating }) => {
@@ -43,18 +46,18 @@ const SkeletonRow = () => (
 
 // ─── Single mini product row ─────────────────────────────────────────────────
 const ProductRow = ({ product }) => {
-  const img = product.thumbnail_url || '/assets/img/product/product-1.webp';
+  const placeholder = '/assets/img/product/product-1.webp';
   return (
     <div className="flex gap-3 items-center group">
       <Link
         to={`/product/${product.slug}`}
         className="w-20 h-20 flex-shrink-0 bg-white rounded-lg overflow-hidden border border-gray-100"
       >
-        <img
-          src={img}
+        <ResponsiveImage
+          {...productThumbSources(product, placeholder)}
+          sizes={SIZES_THUMB_80}
           alt={product.name}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
-          onError={(e) => { e.target.src = '/assets/img/product/product-1.webp'; }}
         />
       </Link>
       <div className="flex-1 min-w-0">

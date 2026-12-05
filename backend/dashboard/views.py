@@ -8,6 +8,7 @@ from blog.models import Comment as BlogComment
 from blog.models import Post as BlogPost
 from cart.views import get_or_create_cart
 from contact.models import ContactMessage
+from core.images import image_variant_url
 from core.money import MAX_RIAL_AMOUNT
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
@@ -133,7 +134,11 @@ class AvatarUploadView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(
-            {"avatar_url": request.build_absolute_uri(profile.image.url)},
+            {
+                "avatar_url": image_variant_url(
+                    profile, "image_avatar", "image", request
+                )
+            },
             status=status.HTTP_200_OK,
         )
 

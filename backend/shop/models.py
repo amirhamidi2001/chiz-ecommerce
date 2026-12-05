@@ -2,7 +2,9 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from core.fields import RialField, whole_toman_constraint
+from core.images import WebPConversionMixin
 from core.money import percent_of
+from core.validators import PRODUCT_IMAGE_MAX_MB, UploadedImageValidator
 from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVectorField
@@ -11,6 +13,8 @@ from django.core.validators import MaxValueValidator
 from django.db import models, transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from imagekit.models import ImageSpecField
+from imagekit.processors import ResizeToFill, ResizeToFit
 
 from .search import SEARCH_VECTOR_SOURCE_FIELDS, refresh_product_search_vectors
 from .text_utils import (
@@ -37,7 +41,9 @@ class FlashSaleCardPricing(NamedTuple):
     price_varies: bool  # variants differ in price, so "from" is the honest label
 
 
-class Category(models.Model):
+class Category(WebPConversionMixin, models.Model):
+    webp_fields = ("image",)
+
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     parent = models.ForeignKey(
@@ -48,6 +54,14 @@ class Category(models.Model):
         related_name="children",
     )
     image = models.ImageField(upload_to="categories/", null=True, blank=True)
+    # Category tiles (home PromoCards) — one fixed size; they render at a
+    # predictable card size, so no responsive range is needed.
+    image_thumbnail = ImageSpecField(
+        source="image",
+        processors=[ResizeToFill(400, 400, upscale=False)],
+        format="WEBP",
+        options={"quality": 85},
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -74,10 +88,20 @@ class Category(models.Model):
         return self.name
 
 
-class Brand(models.Model):
+class Brand(WebPConversionMixin, models.Model):
+    webp_fields = ("logo",)
+
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     logo = models.ImageField(upload_to="brands/", null=True, blank=True)
+    # ResizeToFit, not Fill: a logo must never be cropped. WEBP keeps the alpha
+    # channel, so transparent PNG logos survive the conversion.
+    logo_thumbnail = ImageSpecField(
+        source="logo",
+        processors=[ResizeToFit(300, 300, upscale=False)],
+        format="WEBP",
+        options={"quality": 85},
+    )
 
     class Meta:
         ordering = ["name"]
@@ -136,7 +160,9 @@ class ProductGender(models.TextChoices):
     MALE = "male", _("Male")
 
 
-class Product(models.Model):
+class Product(WebPConversionMixin, models.Model):
+    webp_fields = ("thumbnail",)
+
     category = models.ForeignKey(
         Category,
         on_delete=models.SET_NULL,
@@ -250,6 +276,31 @@ class Product(models.Model):
     )
     thumbnail = models.ImageField(
         upload_to="products/thumbnails/", null=True, blank=True
+    )
+    # Responsive variants of `thumbnail` (generated lazily on first access, then
+    # served from MEDIA_ROOT/CACHE/images/). Sizes follow the real storefront
+    # render sizes: small = 40-130px rows (search dropdown, mini lists, cart),
+    # medium = grid/list cards (h-52..h-72 object-cover), large = the PDP hero
+    # (~750px wide, object-contain). Small/medium crop to a square (the cards use
+    # object-cover anyway); large only FITS so the PDP's object-contain hero is
+    # never cropped. upscale=False: never inflate a small original.
+    thumbnail_small = ImageSpecField(
+        source="thumbnail",
+        processors=[ResizeToFill(200, 200, upscale=False)],
+        format="WEBP",
+        options={"quality": 80},
+    )
+    thumbnail_medium = ImageSpecField(
+        source="thumbnail",
+        processors=[ResizeToFill(400, 400, upscale=False)],
+        format="WEBP",
+        options={"quality": 85},
+    )
+    thumbnail_large = ImageSpecField(
+        source="thumbnail",
+        processors=[ResizeToFit(1200, 1200, upscale=False)],
+        format="WEBP",
+        options={"quality": 90},
     )
     # Weighted Postgres full-text search vector (see shop/search.py for how
     # it is built and why the "simple" config). Maintained by save() and by
@@ -426,11 +477,39 @@ class Product(models.Model):
         return 0
 
 
-class ProductImage(models.Model):
+class ProductImage(WebPConversionMixin, models.Model):
+    webp_fields = ("image",)
+
     product = models.ForeignKey(
         Product, on_delete=models.CASCADE, related_name="images"
     )
-    image = models.ImageField(upload_to="products/images/")
+    # Gallery images have no API upload path — they are added through the Django
+    # admin only — so the content check lives on the field, where admin forms and
+    # `full_clean()` both reach it (only NEW uploads are checked).
+    image = models.ImageField(
+        upload_to="products/images/",
+        validators=[UploadedImageValidator(PRODUCT_IMAGE_MAX_MB)],
+    )
+    # Same three variants (and rationale) as Product.thumbnail: gallery strip
+    # tiles -> small, grid hover image -> medium, PDP hero -> large.
+    image_small = ImageSpecField(
+        source="image",
+        processors=[ResizeToFill(200, 200, upscale=False)],
+        format="WEBP",
+        options={"quality": 80},
+    )
+    image_medium = ImageSpecField(
+        source="image",
+        processors=[ResizeToFill(400, 400, upscale=False)],
+        format="WEBP",
+        options={"quality": 85},
+    )
+    image_large = ImageSpecField(
+        source="image",
+        processors=[ResizeToFit(1200, 1200, upscale=False)],
+        format="WEBP",
+        options={"quality": 90},
+    )
 
     def __str__(self):
         return f"Image for {self.product.name}"
@@ -749,11 +828,21 @@ class Review(models.Model):
         return f"{self.name} — {self.product.name} ({self.rating}★)"
 
 
-class ReviewImage(models.Model):
+class ReviewImage(WebPConversionMixin, models.Model):
     """A photo attached to a review (verified purchasers only)."""
+
+    webp_fields = ("image",)
 
     review = models.ForeignKey(Review, on_delete=models.CASCADE, related_name="images")
     image = models.ImageField(upload_to="reviews/images/")
+    # Review photos show as a modest tile gallery; the original stays available
+    # for a click-through view.
+    image_thumbnail = ImageSpecField(
+        source="image",
+        processors=[ResizeToFill(300, 300, upscale=False)],
+        format="WEBP",
+        options={"quality": 80},
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

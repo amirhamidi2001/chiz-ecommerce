@@ -84,6 +84,7 @@ const BrandModal = ({ brand, onClose, onSaved }) => {
                 <img
                   src={logoPreview}
                   alt="Logo preview"
+                  loading="eager"
                   className="w-16 h-16 object-contain rounded-xl border bg-gray-50 p-1"
                 />
               ) : (
@@ -116,7 +117,7 @@ const BrandModal = ({ brand, onClose, onSaved }) => {
                   className="hidden"
                   onChange={handleFile}
                 />
-                <p className="text-xs text-gray-400 mt-1">PNG, SVG, WebP · max 2 MB</p>
+                <p className="text-xs text-gray-400 mt-1">JPEG, PNG, WebP · max 2 MB</p>
               </div>
             </div>
           </div>
@@ -193,6 +194,7 @@ const AdminBrands = () => {
           <img
             src={v}
             alt={row.name}
+            loading="lazy"
             className="w-12 h-12 object-contain rounded-xl border bg-gray-50 p-1"
           />
         ) : (

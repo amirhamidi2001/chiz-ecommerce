@@ -1,5 +1,6 @@
 import re
 
+from core.images import image_variant_url
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -91,12 +92,10 @@ class ProfileSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "email", "is_verified", "avatar_url"]
 
     def get_avatar_url(self, obj):
-        request = self.context.get("request")
-        if obj.image and hasattr(obj.image, "url"):
-            return (
-                request.build_absolute_uri(obj.image.url) if request else obj.image.url
-            )
-        return None
+        # Avatars are small everywhere -> the fixed 150x150 WEBP variant.
+        return image_variant_url(
+            obj, "image_avatar", "image", self.context.get("request")
+        )
 
     def validate_phone_number(self, value):
         if value:
@@ -156,11 +155,12 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         return p.last_name if p else ""
 
     def get_avatar_url(self, obj):
-        request = self.context.get("request")
         p = self._profile(obj)
-        if p and p.image and hasattr(p.image, "url"):
-            return request.build_absolute_uri(p.image.url) if request else p.image.url
-        return None
+        if not p:
+            return None
+        return image_variant_url(
+            p, "image_avatar", "image", self.context.get("request")
+        )
 
 
 # ─── Change password ──────────────────────────────────────────────────────────

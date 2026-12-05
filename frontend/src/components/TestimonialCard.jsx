@@ -11,6 +11,7 @@ const TestimonialCard = ({ text, name, position, image, highlight = false }) => 
           <img
             src={image}
             alt={name}
+            loading="lazy"
             className="w-12 h-12 rounded-full object-cover"
           />
           <div>

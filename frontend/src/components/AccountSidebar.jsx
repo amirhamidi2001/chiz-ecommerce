@@ -50,6 +50,7 @@ const AccountSidebar = ({ activeTab, setActiveTab }) => {
               "/assets/img/person/person-f-1.webp"
             }
             alt="Profile"
+            loading="eager"
             className="w-full h-full rounded-full object-cover border-4 border-white shadow-md"
           />
           {profile?.is_verified && (

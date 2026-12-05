@@ -19,6 +19,10 @@ import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { formatToman, formatTomanLoose, parseTomanInput, toTomanLoose, tomanToRial } from '../utils/money';
 import { formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from '../components/ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import { SIZES_SEARCH_GRID } from '../constants/imageSizes';
+import { loadingForIndex } from '../constants/imageLoading';
 
 // The URL/API carry Rial; the price inputs are typed and shown in Toman.
 const rialParamToTomanText = (raw) => {
@@ -102,7 +106,7 @@ const StarRating = memo(({ rating, count, compact = false }) => {
 });
 
 // ─── Product Card ─────────────────────────────────────────────────────────────
-const ProductCard = memo(({ product }) => {
+const ProductCard = memo(({ product, imageLoading = 'lazy' }) => {
   const [hovered, setHovered] = useState(false);
   const { addToCart } = useCart();
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
@@ -113,7 +117,10 @@ const ProductCard = memo(({ product }) => {
   const displayPrice = salePrice ?? price;
   const discount = salePrice ? Math.round(((price - salePrice) / price) * 100) : null;
 
+  // `thumbnail_url` is what the list API actually returns (the raw `thumbnail`
+  // field is not serialized, so this card used to always show the placeholder).
   const thumbnail =
+    product.thumbnail_url ||
     product.thumbnail ||
     product.image ||
     product.images?.[0]?.image ||
@@ -145,11 +152,15 @@ const ProductCard = memo(({ product }) => {
       {/* Image */}
       <div className="relative overflow-hidden flex-shrink-0">
         <Link to={`/product/${product.slug}`} tabIndex={-1}>
-          <img
-            src={hovered && product.hover_image ? product.hover_image : thumbnail}
+          <ResponsiveImage
+            {...(hovered && product.hover_image
+              ? { src: product.hover_image }
+              : { ...productThumbSources(product), src: thumbnail })}
+            fallbackSrc="/assets/img/product/product-1.webp"
+            sizes={SIZES_SEARCH_GRID}
+            loading={imageLoading}
             alt={product.name}
             className="w-full h-56 object-cover transition-transform duration-500 group-hover:scale-105"
-            loading="lazy"
           />
         </Link>
 
@@ -889,8 +900,12 @@ const SearchResults = () => {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                  {products.map((product) => (
-                    <ProductCard key={product.id} product={product} />
+                  {products.map((product, index) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      imageLoading={loadingForIndex(index)}
+                    />
                   ))}
                 </div>
 

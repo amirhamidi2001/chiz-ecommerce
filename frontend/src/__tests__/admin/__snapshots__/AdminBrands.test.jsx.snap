@@ -61,6 +61,7 @@ exports[`AdminBrands > Snapshot > matches stable snapshot after data loads 1`] =
           <img
             alt="Brand 1"
             class="w-12 h-12 object-contain rounded-xl border bg-gray-50 p-1"
+            loading="lazy"
             src="https://cdn.example.com/logo-1.png"
           />
         </div>

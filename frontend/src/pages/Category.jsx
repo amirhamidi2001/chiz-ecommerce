@@ -31,6 +31,10 @@ import { useCart } from '../context/CartContext';
 import { formatToman, toTomanLoose, tomanToRial } from '../utils/money';
 import { PRICE_FILTER_MAX_TOMAN, PRICE_FILTER_STEP_TOMAN } from '../constants/pricing';
 import { formatRating, formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from '../components/ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import { SIZES_CATEGORY_GRID, SIZES_THUMB_128 } from '../constants/imageSizes';
+import { loadingForIndex } from '../constants/imageLoading';
 
 // ─── Loading Spinner ────────────────────────────────────────────────────────
 const Spinner = () => (
@@ -91,7 +95,7 @@ const Toast = ({ message, type, onClose }) => {
 };
 
 // ─── Product Card ─────────────────────────────────────────────────────────────
-const ProductCard = ({ product, onAddToCart }) => {
+const ProductCard = ({ product, onAddToCart, imageLoading = 'lazy' }) => {
   const [hovered, setHovered] = useState(false);
   const [adding, setAdding] = useState(false);
 
@@ -114,11 +118,14 @@ const ProductCard = ({ product, onAddToCart }) => {
       onMouseLeave={() => setHovered(false)}
     >
       <div className="relative overflow-hidden">
-        <img
-          src={hovered && hoverImage ? hoverImage : mainImage}
+        <ResponsiveImage
+          {...(hovered && hoverImage
+            ? { src: hoverImage, fallbackSrc: '/assets/img/product/product-2.webp' }
+            : { ...productThumbSources(product, '/assets/img/product/product-2.webp'), src: mainImage })}
+          sizes={SIZES_CATEGORY_GRID}
+          loading={imageLoading}
           alt={product.name}
           className="w-full h-64 object-cover transition-transform duration-500 group-hover:scale-105"
-          onError={(e) => { e.target.src = '/assets/img/product/product-2.webp'; }}
         />
         {/* Overlay Actions */}
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center gap-3">
@@ -917,21 +924,28 @@ const Category = () => {
                 <EmptyState onClear={clearAllFilters} />
               ) : viewMode === 'grid' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {products.map((product) => (
-                    <ProductCard key={product.id} product={product} onAddToCart={handleAddToCart} />
+                  {products.map((product, index) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onAddToCart={handleAddToCart}
+                      imageLoading={loadingForIndex(index)}
+                    />
                   ))}
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {products.map((product) => {
+                  {products.map((product, index) => {
                     const img = product.thumbnail_url || '/assets/img/product/product-2.webp';
                     return (
                       <div key={product.id} className="flex gap-4 bg-white rounded-xl shadow-sm p-4">
-                        <img
+                        <ResponsiveImage
+                          {...productThumbSources(product, '/assets/img/product/product-2.webp')}
                           src={img}
+                          sizes={SIZES_THUMB_128}
+                          loading={loadingForIndex(index)}
                           alt={product.name}
                           className="w-32 h-32 object-cover rounded-lg flex-shrink-0"
-                          onError={(e) => { e.target.src = '/assets/img/product/product-2.webp'; }}
                         />
                         <div className="flex-1 min-w-0">
                           <div className="text-xs text-gray-500">{product.category?.name}</div>

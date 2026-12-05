@@ -84,6 +84,7 @@ exports[`AdminProducts > Snapshot > matches stable snapshot after data loads 1`]
           <img
             alt="Product 1"
             class="w-12 h-12 object-cover rounded-xl border"
+            loading="lazy"
             src="/assets/img/product/product-1.webp"
           />
         </div>
@@ -181,6 +182,7 @@ exports[`AdminProducts > Snapshot > matches stable snapshot after data loads 1`]
           <img
             alt="Product 2"
             class="w-12 h-12 object-cover rounded-xl border"
+            loading="lazy"
             src="/assets/img/product/product-1.webp"
           />
         </div>
@@ -278,6 +280,7 @@ exports[`AdminProducts > Snapshot > matches stable snapshot after data loads 1`]
           <img
             alt="Product 3"
             class="w-12 h-12 object-cover rounded-xl border"
+            loading="lazy"
             src="/assets/img/product/product-1.webp"
           />
         </div>

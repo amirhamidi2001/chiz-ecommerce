@@ -66,7 +66,7 @@ const CategoryModal = ({ category, allCategories, onClose, onSaved }) => {
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-2">Image (optional)</label>
             <div className="flex items-center gap-3">
-              {imgPreview && <img src={imgPreview} alt="" className="w-14 h-14 object-cover rounded-xl border" />}
+              {imgPreview && <img src={imgPreview} alt="" loading="eager" className="w-14 h-14 object-cover rounded-xl border" />}
               <button type="button" onClick={() => imgRef.current?.click()}
                 className="px-3 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition">
                 <i className="bi bi-upload me-1.5"></i>Upload
@@ -127,7 +127,7 @@ const AdminCategories = () => {
     {
       key: "image_url", label: "Image",
       render: (v) => v
-        ? <img src={v} alt="" className="w-10 h-10 object-cover rounded-lg border" />
+        ? <img src={v} alt="" loading="lazy" className="w-10 h-10 object-cover rounded-lg border" />
         : <div className="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center"><i className="bi bi-tag text-gray-400"></i></div>,
     },
     {

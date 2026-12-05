@@ -105,6 +105,7 @@ exports[`AdminBlog > Snapshot > matches stable snapshot of posts tab after data 
           <img
             alt="cover"
             class="w-12 h-12 object-cover rounded-lg border"
+            loading="lazy"
             src="/assets/img/default-blog.jpg"
           />
         </div>
@@ -179,6 +180,7 @@ exports[`AdminBlog > Snapshot > matches stable snapshot of posts tab after data 
           <img
             alt="cover"
             class="w-12 h-12 object-cover rounded-lg border"
+            loading="lazy"
             src="/assets/img/default-blog.jpg"
           />
         </div>

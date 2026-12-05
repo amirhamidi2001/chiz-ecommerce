@@ -3,6 +3,9 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { blogAPI, parseErrors } from "../services/api";
 import ShopThisLook from "../components/ShopThisLook";
+import ResponsiveImage from "../components/ResponsiveImage";
+import { postCoverSources } from "../utils/blogImages";
+import { SIZES_BLOG_DETAIL_COVER, SIZES_BLOG_RELATED } from "../constants/imageSizes";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -13,8 +16,9 @@ const FALLBACK_IMAGES = [
   "/assets/img/person/person-f-4.webp",
 ];
 
-const getPostImage = (post, index = 0) =>
-  post?.cover_image_url || FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
+// <ResponsiveImage> props for a post cover (card + hero variants, stock fallback).
+const coverProps = (post, index = 0) =>
+  postCoverSources(post, FALLBACK_IMAGES[index % FALLBACK_IMAGES.length]);
 
 const formatDate = (dateStr) => {
   if (!dateStr) return "";
@@ -66,7 +70,7 @@ const CommentItem = ({ comment }) => (
   <div className="pb-6">
     <div className="flex gap-4">
       {comment.author_avatar ? (
-        <img src={comment.author_avatar} alt={comment.name} className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
+        <img src={comment.author_avatar} alt={comment.name} loading="lazy" className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
       ) : (
         <AvatarPlaceholder name={comment.name} />
       )}
@@ -111,8 +115,9 @@ const CommentItem = ({ comment }) => (
 const RelatedPostCard = ({ post, index }) => (
   <article className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition group">
     <Link to={`/blog/${post.slug}`}>
-      <img
-        src={getPostImage(post, index)}
+      <ResponsiveImage
+        {...coverProps(post, index)}
+        sizes={SIZES_BLOG_RELATED}
         alt={post.title}
         className="w-full h-40 object-cover group-hover:scale-105 transition-transform duration-500"
       />
@@ -351,6 +356,7 @@ const BlogDetails = () => {
                 <img
                   src={post.author.avatar}
                   alt={post.author.full_name}
+                  loading="eager"
                   className="w-12 h-12 rounded-full object-cover"
                 />
               ) : (
@@ -367,8 +373,11 @@ const BlogDetails = () => {
 
           {/* Cover image */}
           <div className="mb-8 rounded-xl overflow-hidden shadow-lg">
-            <img
-              src={getPostImage(post, 0)}
+            {/* Above the fold on the post page: eager, not lazy. */}
+            <ResponsiveImage
+              {...coverProps(post, 0)}
+              sizes={SIZES_BLOG_DETAIL_COVER}
+              loading="eager"
               alt={post.title}
               className="w-full max-h-[480px] object-cover"
             />
@@ -405,6 +414,7 @@ const BlogDetails = () => {
                 <img
                   src={post.author.avatar}
                   alt={post.author.full_name}
+                  loading="lazy"
                   className="w-20 h-20 rounded-full object-cover flex-shrink-0"
                 />
               ) : (

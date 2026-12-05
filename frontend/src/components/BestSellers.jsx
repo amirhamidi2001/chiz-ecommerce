@@ -6,6 +6,9 @@ import { Link } from 'react-router-dom';
 import { getProducts } from '../services/api';
 import { formatToman } from '../utils/money';
 import { formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from './ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import { SIZES_PRODUCT_GRID_4 } from '../constants/imageSizes';
 
 // ─── Shared star renderer ───────────────────────────────────────────────────
 const Stars = ({ rating }) => {
@@ -48,8 +51,8 @@ const SkeletonCard = () => (
 );
 
 // ─── Product card ────────────────────────────────────────────────────────────
-export const ProductCard = ({ product }) => {
-  const img = product.thumbnail_url || '/assets/img/product/product-2.webp';
+export const ProductCard = ({ product, imageSizes = SIZES_PRODUCT_GRID_4 }) => {
+  const placeholder = '/assets/img/product/product-2.webp';
   const colors = product.colors?.map((pc) => pc.color) || [];
 
   // Badge logic
@@ -68,11 +71,11 @@ export const ProductCard = ({ product }) => {
   return (
     <div className="group bg-white rounded-lg overflow-hidden shadow-md hover:shadow-xl transition-all duration-300">
       <div className="relative overflow-hidden">
-        <img
-          src={img}
+        <ResponsiveImage
+          {...productThumbSources(product, placeholder)}
+          sizes={imageSizes}
           alt={product.name}
           className="w-full h-72 object-cover transition-transform duration-500 group-hover:scale-105"
-          onError={(e) => { e.target.src = '/assets/img/product/product-2.webp'; }}
         />
         {badge && (
           <span dir={badge.startsWith('-') ? 'ltr' : undefined} className={`absolute top-4 start-4 text-xs font-semibold px-2 py-1 rounded ${badgeClass}`}>

@@ -68,7 +68,7 @@ const AdminUsers = () => {
       render: (v, row) => (
         <div className="w-9 h-9 rounded-full bg-teal-100 flex items-center justify-center overflow-hidden flex-shrink-0">
           {v
-            ? <img src={v} alt="" className="w-full h-full object-cover" />
+            ? <img src={v} alt="" loading="lazy" className="w-full h-full object-cover" />
             : <span className="text-teal-700 font-bold text-sm">{row.email?.[0]?.toUpperCase()}</span>
           }
         </div>

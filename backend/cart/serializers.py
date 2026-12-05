@@ -1,3 +1,4 @@
+from core.images import image_variant_url
 from core.serializers import RialSerializerField
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -19,18 +20,16 @@ class CartItemProductSerializer(serializers.Serializer):
     def get_image(self, obj):
         request = self.context.get("request")
 
+        # Cart/checkout line items render as small tiles -> SMALL (200px)
+        # variants. (Computed at read time, not stored: cart rows hold no URL.)
         # 1. Try the first gallery image
         first_image = obj.images.first()
         if first_image and first_image.image:
-            if request:
-                return request.build_absolute_uri(first_image.image.url)
-            return first_image.image.url
+            return image_variant_url(first_image, "image_small", "image", request)
 
         # 2. Fall back to the dedicated thumbnail field
         if obj.thumbnail:
-            if request:
-                return request.build_absolute_uri(obj.thumbnail.url)
-            return obj.thumbnail.url
+            return image_variant_url(obj, "thumbnail_small", "thumbnail", request)
 
         return None
 

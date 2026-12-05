@@ -190,6 +190,7 @@ const SearchBox = ({ className = '', inputClass = '', buttonClass = '', onSubmit
                     <img
                       src={product.thumbnail_url || PLACEHOLDER_IMG}
                       alt=""
+                      loading="eager"
                       className="w-10 h-10 object-cover rounded-lg flex-shrink-0"
                     />
                     <span className="flex-1 min-w-0 text-sm font-medium text-gray-800 truncate">

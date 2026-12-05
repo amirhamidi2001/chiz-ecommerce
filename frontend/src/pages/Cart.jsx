@@ -67,6 +67,7 @@ const CartItemRow = ({ item, onUpdateQty, onRemove, updatingId }) => {
             <img
               src={item.product.image}
               alt={item.product.name}
+              loading="eager"
               className="w-full h-full object-cover"
             />
           ) : (

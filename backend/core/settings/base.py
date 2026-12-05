@@ -37,6 +37,9 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
     "django_filters",
+    # Thumbnail generation (ImageSpecField variants on the image-bearing models).
+    # App label is "imagekit"; it ships no models/migrations of its own.
+    "imagekit",
     "channels",
     "django_celery_beat",
     # Jalali (Solar Hijri) calendar support — DISPLAY/admin UX only. Storage stays
@@ -143,6 +146,21 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# ─── Thumbnails (django-imagekit) ─────────────────────────────────────────────
+# ImageSpecField variants are generated LAZILY (imagekit's default JustInTime
+# strategy): the first request that resolves a variant URL generates the file
+# under MEDIA_ROOT/CACHE/images/ (the same media volume nginx serves), later
+# requests reuse it. To pre-generate instead (e.g. to warm the existing catalog
+# after deploy): `python manage.py generateimages`, or set
+# IMAGEKIT_DEFAULT_CACHEFILE_STRATEGY = "imagekit.cachefiles.strategies.Optimistic"
+# to generate at upload time (slower admin saves, no customer-facing delay).
+#
+# imagekit remembers "this variant exists" in the Django cache (Redis) and, left
+# unset, that entry NEVER expires — so purging MEDIA_ROOT/CACHE (or restoring the
+# media volume from an older backup) would keep returning URLs of files that no
+# longer exist. A bounded timeout makes that self-heal within a day.
+IMAGEKIT_CACHE_TIMEOUT = 60 * 60 * 24
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

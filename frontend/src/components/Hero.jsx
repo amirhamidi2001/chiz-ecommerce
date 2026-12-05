@@ -133,6 +133,7 @@ const Hero = () => {
                 <img
                   src={img}
                   alt={featuredProduct.name}
+                  loading="eager" /* above the fold: never lazy */
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   onError={(e) => { e.target.src = '/logo.webp'; }}
                 />
@@ -177,6 +178,7 @@ const Hero = () => {
               <img
                 src="/logo.webp"
                 alt="Featured Product"
+                loading="eager" /* above the fold: never lazy */
                 className="w-full max-w-md mx-auto rounded-xl"
               />
               <div className="mt-4 text-center">

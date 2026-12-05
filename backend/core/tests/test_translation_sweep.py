@@ -23,12 +23,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from cart.serializers import CartItemSerializer
+from core.validators import REVIEW_PHOTO_MAX_MB, validate_uploaded_image
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import SimpleTestCase, override_settings
 from django.utils import translation
 from order.models import Order
-from shop.validators import REVIEW_IMAGE_MAX_BYTES, validate_review_image
 
 FA_QUANTITY = "تعداد باید حداقل ۱ باشد."
 FA_IMAGE_TOO_LARGE = "حجم تصویر باید کمتر از %(max_mb)s مگابایت باشد."
@@ -102,10 +102,10 @@ class TranslationMechanismTests(SimpleTestCase):
             self.assertEqual(self._quantity_error(), FA_QUANTITY)
 
     def test_placeholder_message_is_translated_then_interpolated(self):
-        too_big = SimpleNamespace(size=REVIEW_IMAGE_MAX_BYTES + 1)
+        too_big = SimpleNamespace(size=REVIEW_PHOTO_MAX_MB * 1024 * 1024 + 1)
         with translation.override("fa"):
             with self.assertRaises(DjangoValidationError) as ctx:
-                validate_review_image(too_big)
+                validate_uploaded_image(too_big, REVIEW_PHOTO_MAX_MB)
         self.assertEqual(
             ctx.exception.messages[0], "حجم تصویر باید کمتر از 5 مگابایت باشد."
         )

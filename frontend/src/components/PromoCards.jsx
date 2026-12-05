@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { getCategories, getProducts } from '../services/api';
+import ResponsiveImage from './ResponsiveImage';
+import { SIZES_PROMO_CATEGORY_TILE } from '../constants/imageSizes';
 
 // ─── Static palette assigned per category index ───────────────────────────────
 const CARD_THEMES = [
@@ -39,11 +41,14 @@ const SmallCardSkeleton = () => (
 const SmallCategoryCard = ({ category, productCount, imgSrc, theme }) => (
   <div className={`relative ${theme.bg} rounded-2xl overflow-hidden group h-56`}>
     <div className="absolute end-0 top-0 w-1/2 h-full">
-      <img
+      {/* Tiles use the 400px WebP variant; `imgSrc` (original, then stock image) stays the fallback. */}
+      <ResponsiveImage
+        srcMedium={category.image_thumbnail}
         src={imgSrc}
+        fallbackSrc="/assets/img/product/product-1.webp"
+        sizes={SIZES_PROMO_CATEGORY_TILE}
         alt={category.name}
         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-        onError={(e) => { e.target.src = '/assets/img/product/product-1.webp'; }}
       />
       {/* gradient overlay for legibility */}
       <div className="absolute inset-0 bg-gradient-to-l rtl:bg-gradient-to-r from-transparent to-white/30" />
@@ -158,6 +163,7 @@ const PromoCards = () => {
                 <img
                   src={heroCategory.image || FALLBACK_IMAGES[0]}
                   alt={heroCategory.name}
+                  loading="lazy"
                   className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
                   onError={(e) => { e.target.src = FALLBACK_IMAGES[0]; }}
                 />
@@ -195,6 +201,7 @@ const PromoCards = () => {
                 <img
                   src="/assets/img/product/product-3.webp"
                   alt="Collection"
+                  loading="lazy"
                   className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
                 />
               </div>
@@ -244,6 +251,7 @@ const PromoCards = () => {
                       <img
                         src={item.img}
                         alt={item.name}
+                        loading="lazy"
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     </div>

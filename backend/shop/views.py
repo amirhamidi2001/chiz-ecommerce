@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 # Cache key carries an explicit version suffix: if CategorySerializer's output
 # shape ever changes (fields added/removed), bump this to _v2 so old,
 # differently-shaped cached data is never accidentally served post-deploy.
-CATEGORY_TREE_CACHE_KEY = "category_tree_v1"
+CATEGORY_TREE_CACHE_KEY = "category_tree_v2"
 CATEGORY_TREE_CACHE_TTL = (
     60 * 60
 )  # 1 hour — long TTL is fine given signal-based invalidation handles real changes promptly

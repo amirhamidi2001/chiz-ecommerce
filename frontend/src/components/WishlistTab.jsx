@@ -7,6 +7,9 @@ import { dashboardAPI } from '../services/api';
 import VariantPicker from './VariantPicker';
 import { formatToman } from '../utils/money';
 import { formatReviewCount } from '../utils/numerals';
+import ResponsiveImage from './ResponsiveImage';
+import { productThumbSources } from '../utils/productImages';
+import { SIZES_WISHLIST_GRID } from '../constants/imageSizes';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmt = (n) => formatToman(n);
@@ -310,8 +313,9 @@ const WishlistTab = () => {
                 {/* Product image */}
                 <div className="relative">
                   <Link to={`/product/${p.slug}`}>
-                    <img
-                      src={p.thumbnail_url || '/assets/img/product/product-1.webp'}
+                    <ResponsiveImage
+                      {...productThumbSources(p, '/assets/img/product/product-1.webp')}
+                      sizes={SIZES_WISHLIST_GRID}
                       alt={p.name}
                       className="w-full h-52 object-cover hover:scale-105 transition duration-300"
                     />

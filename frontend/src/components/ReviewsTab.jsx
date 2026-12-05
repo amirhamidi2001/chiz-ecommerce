@@ -170,6 +170,7 @@ const ReviewsTab = () => {
                   <img
                     src={review.product_thumbnail || "/assets/img/product/product-1.webp"}
                     alt={review.product_name}
+                    loading="lazy"
                     className="w-20 h-20 object-cover rounded-xl border flex-shrink-0"
                   />
                   <div className="flex-1 min-w-0">

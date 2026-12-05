@@ -229,11 +229,13 @@ const ProductLists = () => {
                   <img
                     src={product.imageMain}
                     alt={product.name}
+                    loading="lazy"
                     className="w-full h-64 object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                   <img
                     src={product.imageHover}
                     alt={product.name}
+                    loading="lazy"
                     className="absolute top-0 start-0 w-full h-64 object-cover opacity-0 group-hover:opacity-100 transition-opacity duration-300"
                   />
                   {/* Overlay actions */}

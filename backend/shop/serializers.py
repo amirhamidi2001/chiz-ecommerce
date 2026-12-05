@@ -1,4 +1,6 @@
+from core.images import image_variant_url
 from core.serializers import RialSerializerField
+from core.validators import REVIEW_PHOTO_MAX_MB, validate_uploaded_image
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
@@ -15,7 +17,6 @@ from .models import (
     ReviewReport,
     StockAlertSubscription,
 )
-from .validators import validate_review_image
 
 # Max photos per review (enforced by ReviewCreateSerializer.images).
 MAX_REVIEW_IMAGES = 5
@@ -23,10 +24,31 @@ MAX_REVIEW_IMAGES = 5
 
 class CategorySerializer(serializers.ModelSerializer):
     children = serializers.SerializerMethodField()
+    # `image` stays the original (full-size) file; category tiles should use
+    # `image_thumbnail` (400x400 WEBP).
+    image_thumbnail = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
-        fields = ("id", "name", "slug", "parent", "image", "children", "created_at")
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "parent",
+            "image",
+            "image_thumbnail",
+            "children",
+            "created_at",
+        )
+        # Public, read-only use: this serializer must never become an upload path
+        # (uploads go through the admin/avatar/review serializers, which validate
+        # file content). Read-only keeps it that way even if a write view reuses it.
+        read_only_fields = ("image",)
+
+    def get_image_thumbnail(self, obj):
+        return image_variant_url(
+            obj, "image_thumbnail", "image", self.context.get("request")
+        )
 
     def get_children(self, obj):
         children = obj.children.all()
@@ -42,9 +64,22 @@ class CategoryMinimalSerializer(serializers.ModelSerializer):
 
 
 class BrandSerializer(serializers.ModelSerializer):
+    # `logo` stays the original; `logo_thumbnail` is the fixed-size WEBP for
+    # brand cards (uncropped, transparency preserved).
+    logo_thumbnail = serializers.SerializerMethodField()
+
     class Meta:
         model = Brand
-        fields = ("id", "name", "slug", "logo")
+        fields = ("id", "name", "slug", "logo", "logo_thumbnail")
+        # Public, read-only use: this serializer must never become an upload path
+        # (uploads go through the admin/avatar/review serializers, which validate
+        # file content). Read-only keeps it that way even if a write view reuses it.
+        read_only_fields = ("logo",)
+
+    def get_logo_thumbnail(self, obj):
+        return image_variant_url(
+            obj, "logo_thumbnail", "logo", self.context.get("request")
+        )
 
 
 class ColorSerializer(serializers.ModelSerializer):
@@ -54,9 +89,33 @@ class ColorSerializer(serializers.ModelSerializer):
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
+    # Gallery images are only serialized in the PDP (detail) payload, which is
+    # exactly where all three sizes are used: `image_small` for the thumbnail
+    # strip, `image_medium` for card-sized slots, `image_large` for the hero.
+    # `image` stays the original full-size file (zoom / "view full size").
+    image_small = serializers.SerializerMethodField()
+    image_medium = serializers.SerializerMethodField()
+    image_large = serializers.SerializerMethodField()
+
     class Meta:
         model = ProductImage
-        fields = ("id", "image")
+        fields = ("id", "image", "image_small", "image_medium", "image_large")
+        # Public, read-only use: this serializer must never become an upload path
+        # (uploads go through the admin/avatar/review serializers, which validate
+        # file content). Read-only keeps it that way even if a write view reuses it.
+        read_only_fields = ("image",)
+
+    def _variant(self, obj, variant):
+        return image_variant_url(obj, variant, "image", self.context.get("request"))
+
+    def get_image_small(self, obj):
+        return self._variant(obj, "image_small")
+
+    def get_image_medium(self, obj):
+        return self._variant(obj, "image_medium")
+
+    def get_image_large(self, obj):
+        return self._variant(obj, "image_large")
 
 
 class ProductColorSerializer(serializers.ModelSerializer):
@@ -112,9 +171,22 @@ class ProductVariantSerializer(serializers.ModelSerializer):
 
 # ─── Review — read (used inside product detail & review list responses) ───────
 class ReviewImageSerializer(serializers.ModelSerializer):
+    # Review photos render as a modest tile gallery -> `image_thumbnail`;
+    # `image` stays the original for click-through.
+    image_thumbnail = serializers.SerializerMethodField()
+
     class Meta:
         model = ReviewImage
-        fields = ("id", "image")
+        fields = ("id", "image", "image_thumbnail")
+        # Public, read-only use: this serializer must never become an upload path
+        # (uploads go through the admin/avatar/review serializers, which validate
+        # file content). Read-only keeps it that way even if a write view reuses it.
+        read_only_fields = ("image",)
+
+    def get_image_thumbnail(self, obj):
+        return image_variant_url(
+            obj, "image_thumbnail", "image", self.context.get("request")
+        )
 
 
 class ReviewSerializer(serializers.ModelSerializer):
@@ -168,8 +240,11 @@ class ReviewCreateSerializer(serializers.ModelSerializer):
         fields = ("rating", "headline", "comment", "images")
 
     def validate_images(self, value):
+        # A LIST of uploads: every item is checked, by content, against the
+        # review-photo limit. (ListField's child ImageField only proves Pillow
+        # can open each one; it has no size cap and accepts any Pillow format.)
         for image in value:
-            validate_review_image(image)
+            validate_uploaded_image(image, REVIEW_PHOTO_MAX_MB)
         return value
 
     def validate(self, attrs):
@@ -239,6 +314,19 @@ class ReviewReportCreateSerializer(serializers.Serializer):
 
 
 # ─── Product list serializer — lightweight, no nested reviews ─────────────────
+def _thumbnail_variant_url(serializer, obj, variant):
+    """URL of one Product.thumbnail size variant (None without request/image).
+
+    The list and detail serializers expose ALL THREE sizes as
+    `thumbnail_{small,medium,large}_url` so the frontend can build a real
+    `srcset` (200w / 400w / <=1200w) and let the browser choose per viewport.
+    """
+    request = serializer.context.get("request")
+    if not request:
+        return None
+    return image_variant_url(obj, variant, "thumbnail", request)
+
+
 class ProductSuggestSerializer(serializers.ModelSerializer):
     """
     DELIBERATELY minimal — everything an autocomplete dropdown row needs and
@@ -252,18 +340,22 @@ class ProductSuggestSerializer(serializers.ModelSerializer):
         model = Product
         fields = ["id", "name", "slug", "price", "thumbnail_url"]
 
-    # Identical to ProductListSerializer.get_thumbnail_url.
+    # Autocomplete rows render at ~40px, so the SMALL (200px) variant.
     def get_thumbnail_url(self, obj):
         request = self.context.get("request")
-        if obj.thumbnail and request:
-            return request.build_absolute_uri(obj.thumbnail.url)
-        return None
+        if not request:
+            return None
+        return image_variant_url(obj, "thumbnail_small", "thumbnail", request)
 
 
 class ProductListSerializer(serializers.ModelSerializer):
     category = CategoryMinimalSerializer(read_only=True)
     brand = BrandSerializer(read_only=True)
     thumbnail_url = serializers.SerializerMethodField()
+    # All three size variants, for srcset (see _thumbnail_variant_url).
+    thumbnail_small_url = serializers.SerializerMethodField()
+    thumbnail_medium_url = serializers.SerializerMethodField()
+    thumbnail_large_url = serializers.SerializerMethodField()
     discount_percent = serializers.ReadOnlyField()
     # Flash-sale display for the CARD. Real prices are per-variant, so these
     # are "starting at" figures: the cheapest active variant's price with the
@@ -300,6 +392,9 @@ class ProductListSerializer(serializers.ModelSerializer):
             "flash_sale_discount_percent",
             "flash_sale_ends_at",
             "thumbnail_url",
+            "thumbnail_small_url",
+            "thumbnail_medium_url",
+            "thumbnail_large_url",
             "category",
             "brand",
             "created_at",
@@ -318,10 +413,22 @@ class ProductListSerializer(serializers.ModelSerializer):
         )
 
     def get_thumbnail_url(self, obj):
+        # Grid/list context: the MEDIUM (400px) WEBP variant, never the
+        # full-size original — a product grid must not download dozens of
+        # original-resolution uploads to paint ~300px cards.
         request = self.context.get("request")
-        if obj.thumbnail and request:
-            return request.build_absolute_uri(obj.thumbnail.url)
-        return None
+        if not request:
+            return None
+        return image_variant_url(obj, "thumbnail_medium", "thumbnail", request)
+
+    def get_thumbnail_small_url(self, obj):
+        return _thumbnail_variant_url(self, obj, "thumbnail_small")
+
+    def get_thumbnail_medium_url(self, obj):
+        return _thumbnail_variant_url(self, obj, "thumbnail_medium")
+
+    def get_thumbnail_large_url(self, obj):
+        return _thumbnail_variant_url(self, obj, "thumbnail_large")
 
     def _flash_pricing(self, obj):
         """Resolve the product's sale pricing once per serialization, however
@@ -372,6 +479,10 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     variants = ProductVariantSerializer(many=True, read_only=True)
     reviews = ReviewSerializer(many=True, read_only=True)
     thumbnail_url = serializers.SerializerMethodField()
+    # All three size variants, for srcset (see _thumbnail_variant_url).
+    thumbnail_small_url = serializers.SerializerMethodField()
+    thumbnail_medium_url = serializers.SerializerMethodField()
+    thumbnail_large_url = serializers.SerializerMethodField()
     discount_percent = serializers.ReadOnlyField()
 
     class Meta:
@@ -391,6 +502,9 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "is_new",
             "is_sale",
             "thumbnail_url",
+            "thumbnail_small_url",
+            "thumbnail_medium_url",
+            "thumbnail_large_url",
             "images",
             "colors",
             "variants",
@@ -418,10 +532,22 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         )
 
     def get_thumbnail_url(self, obj):
+        # PDP context (hero fallback when the product has no gallery images):
+        # the LARGE (<=1200px, aspect-preserving) variant. The original file
+        # is still available via `images[].image` for gallery products.
         request = self.context.get("request")
-        if obj.thumbnail and request:
-            return request.build_absolute_uri(obj.thumbnail.url)
-        return None
+        if not request:
+            return None
+        return image_variant_url(obj, "thumbnail_large", "thumbnail", request)
+
+    def get_thumbnail_small_url(self, obj):
+        return _thumbnail_variant_url(self, obj, "thumbnail_small")
+
+    def get_thumbnail_medium_url(self, obj):
+        return _thumbnail_variant_url(self, obj, "thumbnail_medium")
+
+    def get_thumbnail_large_url(self, obj):
+        return _thumbnail_variant_url(self, obj, "thumbnail_large")
 
 
 class StockAlertSubscriptionSerializer(serializers.ModelSerializer):

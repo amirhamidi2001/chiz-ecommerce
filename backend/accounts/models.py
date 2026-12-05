@@ -1,3 +1,4 @@
+from core.images import WebPConversionMixin
 from django.contrib.auth.models import (
     AbstractBaseUser,
     BaseUserManager,
@@ -7,6 +8,8 @@ from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
+from imagekit.models import ImageSpecField
+from imagekit.processors import ResizeToFill
 
 from .validators import iranian_phone_regex, normalize_iranian_phone
 
@@ -110,7 +113,9 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.email or self.phone_number or f"User #{self.pk}"
 
 
-class Profile(models.Model):
+class Profile(WebPConversionMixin, models.Model):
+    webp_fields = ("image",)
+
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     # blank=True (not blank=False): an OTP-created user (Task 2.3.1.2) has
     # no name data at all yet, so the auto-created Profile from the
@@ -132,6 +137,16 @@ class Profile(models.Model):
     )
     image = models.ImageField(
         upload_to="profiles/", default="profiles/default.webp", blank=True
+    )
+    # Avatars render small everywhere (sidebar, comments, admin list), so one
+    # fixed size. NOTE: rows still on the shared `profiles/default.webp` are
+    # served as-is by core.images.image_variant_url (that file is already tiny
+    # and may not exist on disk in every environment).
+    image_avatar = ImageSpecField(
+        source="image",
+        processors=[ResizeToFill(150, 150, upscale=False)],
+        format="WEBP",
+        options={"quality": 80},
     )
 
     order_updates = models.BooleanField(default=True, verbose_name=_("Order Updates"))

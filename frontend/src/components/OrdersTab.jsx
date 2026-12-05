@@ -227,6 +227,7 @@ const OrderDetailModal = ({ orderId, onClose }) => {
                       <img
                         src={item.product_image}
                         alt={item.product_name}
+                        loading="lazy"
                         className="w-14 h-14 object-cover rounded-lg border"
                       />
                     ) : (
@@ -418,6 +419,7 @@ const OrdersTab = () => {
                       key={idx}
                       src={img}
                       alt=""
+                      loading="lazy"
                       className="w-12 h-12 object-cover rounded-lg border"
                     />
                   ))}
