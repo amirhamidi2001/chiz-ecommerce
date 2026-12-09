@@ -26,14 +26,19 @@ class FakeRequest:
     """
     Minimal stand-in for a DRF Request: only exposes what
     SimpleRateThrottle.get_cache_key() / get_ident() actually read
-    (`.data` and `.META`), rather than spinning up a full
+    (`.data`, `.META` and `.headers`), rather than spinning up a full
     APIRequestFactory request for what's a pure unit test of the
     throttle's key-building logic.
+
+    `.headers` is needed since DRF 3.18, whose BaseThrottle.get_ident() reads
+    X-Forwarded-For from `request.headers` instead of `request.META`. (Real
+    requests always have it; only this hand-rolled double was missing it.)
     """
 
     def __init__(self, data=None, remote_addr="127.0.0.1"):
         self.data = data if data is not None else {}
         self.META = {"REMOTE_ADDR": remote_addr}
+        self.headers = {}
 
 
 @pytest.fixture(autouse=True)

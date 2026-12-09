@@ -17,7 +17,6 @@ Including another URLconf
 
 from blog.sitemaps import BlogSitemap
 from core.views import HealthCheckView
-from decouple import config
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -38,11 +37,11 @@ sitemaps = {
     "brands": BrandSitemap,
 }
 
-ADMIN_URL = config("ADMIN_URL", default="admin/")
-
 urlpatterns = [
     # Admin
-    path(ADMIN_URL, admin.site.urls),
+    # settings.ADMIN_URL is ALSO what AdminIPAllowlistMiddleware protects: one definition, so the
+    # protected prefix can never drift from where the admin is actually mounted.
+    path(settings.ADMIN_URL, admin.site.urls),
     # Health check
     path("api/health/", HealthCheckView.as_view(), name="health-check"),
     # Apps

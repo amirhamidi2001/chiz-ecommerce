@@ -15,6 +15,7 @@ from notifications.email import (
 )
 from notifications.models import NotificationTemplate
 from rest_framework import generics, status
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -23,6 +24,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from .lockout import is_locked_out, lockout_response, reset_failures
 from .serializers import (
     ChangePasswordSerializer,
     CurrentUserSerializer,
@@ -187,6 +189,20 @@ class LoginView(TokenObtainPairView):
             serializer.is_valid(raise_exception=True)
         except TokenError as e:
             raise InvalidToken(e.args[0]) from e
+        except AuthenticationFailed:
+            # Account lockout (django-axes, accounts/lockout.py). axes already refused the
+            # attempt inside authenticate() — even a correct password — but SimpleJWT turns
+            # that into the generic "no active account" 401. Say what actually happened.
+            email = getattr(request.data, "get", lambda _k: None)(
+                get_user_model().USERNAME_FIELD
+            )
+            if isinstance(email, str) and is_locked_out(request, email):
+                return lockout_response(request, email)
+            raise
+
+        # AXES_RESET_ON_SUCCESS only fires on Django's user_logged_in signal, which SimpleJWT
+        # never sends — clear the failure count explicitly (accounts/lockout.py).
+        reset_failures(request, request.data[get_user_model().USERNAME_FIELD])
 
         merge_session_cart_into_user_cart(request, serializer.user)
         merge_session_wishlist_into_user_wishlist(request, serializer.user)

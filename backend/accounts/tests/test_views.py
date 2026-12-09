@@ -1,11 +1,17 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from accounts.models import OTPCode
+from accounts.services.otp import generate_otp
 from accounts.throttles import AuthSensitiveRateThrottle
 from accounts.tokens import password_reset_token
+from axes.models import AccessAttempt
+from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
+from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework import status
@@ -21,6 +27,8 @@ PROFILE_URL = "/api/auth/profile/"
 CHANGE_PW_URL = "/api/auth/change-password/"
 PW_RESET_URL = "/api/auth/password-reset/"
 PW_RESET_CONF_URL = "/api/auth/password-reset/confirm/"
+OTP_VERIFY_URL = "/api/auth/otp/verify/"
+ADMIN_LOGIN_URL = "/admin/login/"
 
 
 @pytest.fixture(autouse=True)
@@ -831,14 +839,294 @@ class TestAuthSensitiveRateThrottle:
         """
         Sanity check with the REAL (untouched) 10/min default: a
         handful of ordinary login attempts must not be throttled.
+
+        A different email per attempt on purpose: five failures against ONE
+        account now trip django-axes' lockout, which also answers 429 (with
+        code "account_locked"). This test is about the per-IP throttle only.
         """
         client = APIClient()
         statuses = [
             client.post(
                 LOGIN_URL,
-                {"email": "nobody@example.com", "password": "wrong-password"},
+                {"email": f"nobody{i}@example.com", "password": "wrong-password"},
                 format="json",
             ).status_code
-            for _ in range(5)
+            for i in range(5)
         ]
         assert status.HTTP_429_TOO_MANY_REQUESTS not in statuses
+
+
+# ─── Account lockout (django-axes) ────────────────────────────────────────────
+# AXES_FAILURE_LIMIT = 5 failures per account (email), 1-hour cool-off, counter cleared on a
+# successful login. Lockout is keyed on the ATTEMPTED ACCOUNT, not the IP: every test below uses
+# the same client/IP on purpose, so "other account is unaffected" can only be true because the key
+# is the account. See core/settings/base.py (AXES_* block), accounts/lockout.py and
+# docs/adr/0006-account-lockout.md. Tests run against the real LoginView -> SimpleJWT ->
+# authenticate() -> AxesStandaloneBackend path; nothing about axes is mocked.
+
+GOOD_PASSWORD = "SecurePass123!"
+BAD_PASSWORD = "WrongPassword!"
+
+
+def _login(client, email, password, **extra):
+    return client.post(
+        LOGIN_URL, {"email": email, "password": password}, format="json", **extra
+    )
+
+
+def _fail_login(client, email, times):
+    return [_login(client, email, BAD_PASSWORD) for _ in range(times)]
+
+
+def _age_failures(minutes):
+    """
+    Simulate time passing by moving the recorded failures into the past. axes decides whether a
+    lock has expired by reading AccessAttempt.attempt_time against AXES_COOLOFF_TIME, so this
+    changes exactly the state axes itself consults (no clock mocking, no sleeping).
+    """
+    AccessAttempt.objects.update(
+        attempt_time=timezone.now() - timedelta(minutes=minutes)
+    )
+
+
+@pytest.fixture
+def _no_ip_throttle():
+    """
+    AuthSensitiveRateThrottle (10/min per IP) would 429 these tests before the lockout logic is
+    reached — it is the OTHER protection layer and has its own tests above. A throttle 429 has no
+    `code`; a lockout 429 has code == "account_locked".
+    """
+    with patch.object(AuthSensitiveRateThrottle, "rate", "1000/min", create=True):
+        yield
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("_no_ip_throttle")
+class TestLoginAccountLockout:
+
+    def test_configuration_is_what_the_lockout_design_requires(self):
+        s = django_settings
+        assert s.AUTHENTICATION_BACKENDS[0] == "axes.backends.AxesStandaloneBackend"
+        assert "django.contrib.auth.backends.ModelBackend" in s.AUTHENTICATION_BACKENDS
+        assert s.MIDDLEWARE[-1] == "axes.middleware.AxesMiddleware"
+        assert s.AXES_FAILURE_LIMIT == 5
+        assert s.AXES_COOLOFF_TIME == timedelta(hours=1)
+        assert s.AXES_LOCKOUT_PARAMETERS == ["username"]
+        assert s.AXES_RESET_ON_SUCCESS is True
+
+    def test_sixth_attempt_with_correct_password_is_rejected_as_lockout(
+        self, api_client, user
+    ):
+        # Failures 1-4: ordinary invalid-credentials 401s, not lockouts.
+        for res in _fail_login(api_client, user.email, 4):
+            assert res.status_code == status.HTTP_401_UNAUTHORIZED
+            assert res.data.get("code") != "account_locked"
+
+        # Failure 5 trips the lock and says so immediately.
+        res = _login(api_client, user.email, BAD_PASSWORD)
+        assert res.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert res.data["code"] == "account_locked"
+
+        # 6th attempt, CORRECT password: refused before normal authentication.
+        res = _login(api_client, user.email, GOOD_PASSWORD)
+        assert res.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert res.data["code"] == "account_locked"
+        assert "access" not in res.data and "refresh" not in res.data
+        user.refresh_from_db()
+        assert user.last_login is None  # authentication never ran
+
+    def test_lockout_response_is_actionable_for_the_frontend(self, api_client, user):
+        _fail_login(api_client, user.email, 5)
+        res = _login(api_client, user.email, GOOD_PASSWORD)
+
+        # Login.jsx renders `errors.detail` for any login failure, so a lockout must carry one.
+        assert isinstance(res.data["detail"], str) and res.data["detail"]
+        assert 3500 < res.data["retry_after"] <= 3600
+        assert int(res["Retry-After"]) == res.data["retry_after"]
+
+    @pytest.mark.parametrize(
+        "language, expected_fragment",
+        [("en", "Try again in about 60 min"), ("fa", "60 دقیقه")],
+    )
+    def test_lockout_message_is_translated(
+        self, api_client, user, language, expected_fragment
+    ):
+        _fail_login(api_client, user.email, 5)
+        res = _login(
+            api_client, user.email, GOOD_PASSWORD, HTTP_ACCEPT_LANGUAGE=language
+        )
+        assert expected_fragment in res.data["detail"]
+
+    def test_further_attempts_while_locked_do_not_extend_the_lock(
+        self, api_client, user
+    ):
+        _fail_login(api_client, user.email, 5)
+        _age_failures(30)  # 30 minutes into the lockout
+
+        res = _login(api_client, user.email, BAD_PASSWORD)  # hammering while locked
+        assert res.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+        # The clock was not restarted: ~30 minutes remain, not a fresh 60.
+        assert 1700 <= res.data["retry_after"] <= 1800
+        assert AccessAttempt.objects.get(username=user.email).failures_since_start == 5
+
+    def test_a_different_account_is_not_locked_out(self, api_client, user, second_user):
+        _fail_login(api_client, user.email, 5)
+        assert (
+            _login(api_client, user.email, GOOD_PASSWORD).status_code
+            == status.HTTP_429_TOO_MANY_REQUESTS
+        )
+
+        # Same client, same IP — the other account logs in normally.
+        res = _login(api_client, second_user.email, GOOD_PASSWORD)
+        assert res.status_code == status.HTTP_200_OK
+        assert "access" in res.data
+
+    def test_failures_against_one_account_do_not_count_toward_another(
+        self, api_client, user, second_user
+    ):
+        _fail_login(api_client, user.email, 4)
+        res = _login(api_client, second_user.email, BAD_PASSWORD)
+        assert (
+            res.status_code == status.HTTP_401_UNAUTHORIZED
+        )  # its FIRST failure, not 5th
+        assert (
+            AccessAttempt.objects.get(username=second_user.email).failures_since_start
+            == 1
+        )
+
+    def test_successful_login_resets_the_failure_counter(self, api_client, user):
+        _fail_login(api_client, user.email, 4)
+        assert AccessAttempt.objects.get(username=user.email).failures_since_start == 4
+
+        assert _login(api_client, user.email, GOOD_PASSWORD).status_code == 200
+        assert not AccessAttempt.objects.filter(username=user.email).exists()
+
+        # Counting restarts from zero: four more failures are still plain 401s (cumulatively
+        # that would be 8 without the reset); only the fifth since the success locks.
+        for res in _fail_login(api_client, user.email, 4):
+            assert res.status_code == status.HTTP_401_UNAUTHORIZED
+        res = _login(api_client, user.email, BAD_PASSWORD)
+        assert res.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+    def test_account_can_log_in_again_after_the_cooloff(self, api_client, user):
+        _fail_login(api_client, user.email, 5)
+        assert (
+            _login(api_client, user.email, GOOD_PASSWORD).status_code
+            == status.HTTP_429_TOO_MANY_REQUESTS
+        )
+
+        _age_failures(59)  # one minute short of AXES_COOLOFF_TIME: still locked
+        assert (
+            _login(api_client, user.email, GOOD_PASSWORD).status_code
+            == status.HTTP_429_TOO_MANY_REQUESTS
+        )
+
+        _age_failures(61)  # past the cool-off
+        res = _login(api_client, user.email, GOOD_PASSWORD)
+        assert res.status_code == status.HTTP_200_OK
+        assert "access" in res.data
+
+    def test_nonexistent_email_locks_exactly_like_a_real_one(self, api_client, user):
+        # Lockout must not reveal which emails are registered.
+        ghost = "ghost@example.com"
+        ghost_results = _fail_login(api_client, ghost, 5)
+        real_results = _fail_login(api_client, user.email, 5)
+        assert [r.status_code for r in ghost_results] == [
+            r.status_code for r in real_results
+        ]
+        ghost_final = _login(api_client, ghost, GOOD_PASSWORD)
+        real_final = _login(api_client, user.email, GOOD_PASSWORD)
+        assert ghost_final.status_code == real_final.status_code == 429
+        assert ghost_final.data["code"] == real_final.data["code"] == "account_locked"
+
+    def test_malformed_login_requests_are_not_mistaken_for_lockouts(self, api_client):
+        res = api_client.post(LOGIN_URL, {"email": "a@example.com"}, format="json")
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+        res = api_client.post(LOGIN_URL, ["not", "an", "object"], format="json")
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+        assert AccessAttempt.objects.count() == 0
+
+    def test_admin_login_shares_the_same_per_account_counter(
+        self, client, api_client, create_user
+    ):
+        # The Django admin login goes through authenticate() as well, so one counter per email
+        # covers both surfaces: 3 failures via the API + 2 via the admin form lock the account.
+        staff = create_user(email="staff@example.com", is_staff=True)
+        _fail_login(api_client, staff.email, 3)
+        for _ in range(2):
+            client.post(
+                ADMIN_LOGIN_URL, {"username": staff.email, "password": BAD_PASSWORD}
+            )
+
+        res = _login(api_client, staff.email, GOOD_PASSWORD)
+        assert res.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        # ...and the admin form refuses the correct password too (axes' own middleware response).
+        res = client.post(
+            ADMIN_LOGIN_URL, {"username": staff.email, "password": GOOD_PASSWORD}
+        )
+        assert res.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+# ─── OTP verification is deliberately NOT covered by axes ─────────────────────
+# OTPVerifyView never calls authenticate(), so axes has nothing to hook; its protection is the
+# per-code OTP_MAX_VERIFICATION_ATTEMPTS (Task 2.1.2.3) plus the per-phone request throttle.
+# These are regression checks that adding axes (backend, middleware, app) left that flow intact
+# and that axes neither records nor interferes with it.
+
+
+@pytest.mark.django_db
+class TestOTPVerificationUnaffectedByAxes:
+    PHONE = "09121110042"
+
+    def _verify(self, client, code):
+        return client.post(
+            OTP_VERIFY_URL, {"phone_number": self.PHONE, "code": code}, format="json"
+        )
+
+    def test_max_attempts_still_kills_the_code_even_for_the_correct_guess(
+        self, api_client, settings
+    ):
+        settings.OTP_MAX_VERIFICATION_ATTEMPTS = 5
+        real = generate_otp(self.PHONE, "login")
+        wrong = "000000" if real != "000000" else "111111"
+
+        for _ in range(5):
+            res = self._verify(api_client, wrong)
+            assert (
+                res.status_code == status.HTTP_400_BAD_REQUEST
+            )  # not 429/403 from axes
+
+        res = self._verify(api_client, real)  # the right code, one attempt too late
+        assert res.status_code == status.HTTP_400_BAD_REQUEST
+        assert "too many" in res.data["code"].lower()
+        assert "access" not in res.data
+        assert OTPCode.objects.get(phone_number=self.PHONE).attempts == 5
+        assert not User.objects.filter(phone_number=self.PHONE).exists()
+
+        # axes saw none of this: no attempt rows, nothing to lock.
+        assert AccessAttempt.objects.count() == 0
+
+    def test_correct_code_still_logs_in_with_axes_installed(self, api_client):
+        real = generate_otp(self.PHONE, "login")
+        res = self._verify(api_client, real)
+        assert res.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED)
+        assert "access" in res.data
+        assert AccessAttempt.objects.count() == 0
+
+    def test_password_lockout_does_not_block_the_same_users_otp_login(
+        self, api_client, create_user
+    ):
+        # Documents the scoping decision: the two surfaces are independent. A locked password
+        # login (e.g. someone else hammering the email) cannot lock the owner out of OTP.
+        create_user(email="both@example.com", phone_number=self.PHONE)
+        _fail_login(api_client, "both@example.com", 5)
+        assert (
+            _login(api_client, "both@example.com", GOOD_PASSWORD).status_code
+            == status.HTTP_429_TOO_MANY_REQUESTS
+        )
+
+        real = generate_otp(self.PHONE, "login")
+        res = self._verify(api_client, real)
+        assert res.status_code == status.HTTP_200_OK
+        assert "access" in res.data

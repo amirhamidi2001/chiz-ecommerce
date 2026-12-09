@@ -7,6 +7,7 @@ Usage:
     DJANGO_SETTINGS_MODULE=core.settings.production
 """
 
+import copy
 import logging
 
 from decouple import config
@@ -137,3 +138,66 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Strict"
 CSRF_COOKIE_HTTPONLY = False  # React needs to read the CSRF token
 CSRF_COOKIE_SAMESITE = "Lax"
+
+
+# ─── Content-Security-Policy rollout (django-csp 4.x) ─────────────────────────
+# The directives live in base.py (CONTENT_SECURITY_POLICY). Here we only decide whether the browser
+# ENFORCES them or merely REPORTS violations.
+#
+# >>> OPS: this ships in REPORT-ONLY mode (CSP_REPORT_ONLY defaults to True): the browser sends the
+# >>> header as Content-Security-Policy-Report-Only, logs every violation to its console, and blocks
+# >>> NOTHING. Leave it that way through a full traffic cycle (at least a week, including a real
+# >>> checkout, an admin session and a Django-admin image upload), watch for violations — in the
+# >>> browser console, and in the collector behind CSP_REPORT_URI if you set one — and only then set
+# >>> CSP_REPORT_ONLY=False in the production environment to start enforcing. A clean DevTools
+# >>> console on a handful of pages is not enough; real users hit paths you did not.
+#
+# CSP_REPORT_ONLY is an ENVIRONMENT variable here, read into a private name on purpose. Do NOT
+# turn it into a Django setting called CSP_REPORT_ONLY: that is django-csp's pre-4.0 name, and 4.x
+# answers it with the Error-level system check csp.E001, which blocks migrate/runserver — and the
+# production compose file runs `manage.py migrate` on boot. In 4.x report-only mode is a separate
+# setting, CONTENT_SECURITY_POLICY_REPORT_ONLY, which is what we set below.
+#
+# CSP_REPORT_URI (optional, default empty): where browsers POST violation reports, e.g. a hosted
+# collector or a Sentry security endpoint. Empty = reports are visible only in the browser console
+# of whoever hits the violation, i.e. effectively invisible to ops for real users. Set it before
+# relying on the rollout period above.
+_csp_report_only = config("CSP_REPORT_ONLY", default=True, cast=bool)
+_csp_report_uri = config("CSP_REPORT_URI", default="")
+
+CONTENT_SECURITY_POLICY = copy.deepcopy(
+    CONTENT_SECURITY_POLICY
+)  # noqa: F405 — from .base
+if _csp_report_uri:
+    CONTENT_SECURITY_POLICY["DIRECTIVES"]["report-uri"] = [_csp_report_uri]
+
+if _csp_report_only:
+    CONTENT_SECURITY_POLICY_REPORT_ONLY = CONTENT_SECURITY_POLICY
+    CONTENT_SECURITY_POLICY = None  # nothing enforced while observing
+
+# Relationship to the headers above (checked, not just assumed): SECURE_SSL_REDIRECT and the HSTS
+# settings are Django's SecurityMiddleware; X_FRAME_OPTIONS is XFrameOptionsMiddleware. django-csp
+# does not manage either, and we do not enable its `upgrade-insecure-requests` directive, which is
+# the only one that could overlap with the HTTPS redirect. `frame-ancestors 'none'` and
+# X_FRAME_OPTIONS = "DENY" state the same rule; both stay (the latter covers older browsers).
+
+
+# ─── Admin IP allowlist (core.middleware.AdminIPAllowlistMiddleware) ───────────
+# The settings and their meaning live in base.py; ops guide and prerequisites:
+# backend/docs/adr/0007-admin-ip-allowlist.md.
+if not ADMIN_IP_ALLOWLIST:  # noqa: F405 — from .base
+    # Not an error: empty is the deliberate safe default (it can never lock admins out).
+    # But in production it means the admin is reachable from any address, so say so on boot.
+    logger.warning(
+        "ADMIN_IP_ALLOWLIST is empty: the Django admin is reachable from ANY IP address. "
+        "Set it to your office/VPN egress ranges (and restrict it at the reverse proxy too) "
+        "to add a network-level control that does not depend on admin credentials."
+    )
+
+if TRUST_X_FORWARDED_FOR and TRUSTED_PROXY_COUNT < 1:  # noqa: F405
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured(
+        "TRUST_X_FORWARDED_FOR is on but TRUSTED_PROXY_COUNT < 1: set it to the number of "
+        "trusted reverse proxies in front of Django (1 for client -> nginx -> Daphne)."
+    )

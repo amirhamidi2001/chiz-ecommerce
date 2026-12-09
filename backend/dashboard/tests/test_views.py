@@ -2508,8 +2508,11 @@ class TestBulkPriceUpdatePermissions:
 
 import csv as _csv  # noqa: E402
 import io as _io  # noqa: E402
+import os as _os  # noqa: E402
+import zipfile as _zipfile  # noqa: E402
 from datetime import date as _date  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
+from unittest import mock as _mock  # noqa: E402
 
 from django.core.files.uploadedfile import SimpleUploadedFile  # noqa: E402
 
@@ -3477,6 +3480,317 @@ class TestBulkImportFileLevelErrors:
         resp = post_import(admin_client, content)
         assert resp.data["total_rows"] == 2
         assert resp.data["errors"][0]["row"] == 4  # the real sheet row
+
+
+# ─── Content validation of the upload (core.validators.validate_uploaded_spreadsheet) ──
+# The importer already rejected bad files while parsing; the validator is an earlier,
+# shared gate that runs in the serializer BEFORE the importer reads anything as data.
+# Note how strong each check is: XLSX is a real binary container (strong); CSV is just
+# text, so csv.Sniffer is a heuristic that a crafted text file CAN pass — the real
+# defence for that residual risk is the importer's header/schema check and per-row
+# model validation, which `test_text_that_fools_the_sniffer_*` exercises end to end.
+
+
+def _zip_bytes(members):
+    buffer = _io.BytesIO()
+    with _zipfile.ZipFile(buffer, "w", _zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def _xlsx_with_replaced_member(xlsx_bytes, member, transform):
+    out = _io.BytesIO()
+    with _zipfile.ZipFile(_io.BytesIO(xlsx_bytes)) as source, _zipfile.ZipFile(
+        out, "w", _zipfile.ZIP_DEFLATED
+    ) as target:
+        for item in source.infolist():
+            data = source.read(item.filename)
+            target.writestr(item, transform(data) if item.filename == member else data)
+    return out.getvalue()
+
+
+class TestSpreadsheetValidatorUnit:
+    """The validator on its own (no HTTP): what it accepts, rejects, and leaves behind."""
+
+    def _validate(self, name, content):
+        from core.validators import validate_uploaded_spreadsheet
+
+        return validate_uploaded_spreadsheet(SimpleUploadedFile(name, content))
+
+    def _rejects(self, name, content, code):
+        from django.core.exceptions import ValidationError
+
+        with pytest.raises(ValidationError) as exc:
+            self._validate(name, content)
+        assert exc.value.code == code
+        return exc.value.messages[0]
+
+    def test_valid_csv_and_xlsx_pass_and_are_rewound(self):
+        for name, content in (
+            ("a.csv", make_csv(good_rows())),
+            ("a.xlsx", make_xlsx(good_rows())),
+        ):
+            returned = self._validate(name, content)
+            assert returned.tell() == 0  # the importer reads from the start
+
+    @pytest.mark.parametrize(
+        "kwargs", [{}, {"delimiter": ";"}, {"delimiter": "\t"}, {"bom": True}]
+    )
+    def test_the_csv_dialects_the_importer_supports_are_not_rejected(self, kwargs):
+        self._validate("a.csv", make_csv(good_rows(), **kwargs))
+
+    def test_extension_case_does_not_matter(self):
+        self._validate("CATALOG.CSV", make_csv(good_rows()))
+        self._validate("Catalog.XLSX", make_xlsx(good_rows()))
+
+    def test_persian_csv_is_not_rejected_when_the_sniff_window_cuts_a_character(self):
+        # The validator reads the first 8 KB. A plain bytes.decode() on that slice fails
+        # whenever the cut lands inside a multi-byte character — which Persian text makes
+        # likely. Prove at least one alignment really cuts mid-character, then accept all.
+        row = "سرم ویتامین سی,مراقبت پوست,100000\n"
+        cut_midchar = False
+        for pad in range(4):
+            raw = ("product_name,category,price\n" + "x" * pad + row * 400).encode()
+            try:
+                raw[:8192].decode("utf-8-sig")
+            except UnicodeDecodeError:
+                cut_midchar = True
+            self._validate("persian.csv", raw)
+        assert cut_midchar, "test no longer exercises a mid-character cut"
+
+    # ── rejected: wrong type, whatever the name says ──
+    def test_binary_content_named_csv_is_rejected(self):
+        message = self._rejects("a.csv", bytes(range(256)) * 8, "invalid_spreadsheet")
+        assert "valid CSV" in message
+
+    def test_a_png_renamed_csv_is_rejected_whatever_its_content_type_header_says(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 64
+        upload = SimpleUploadedFile("photo.csv", png, content_type="text/csv")
+        from core.validators import validate_uploaded_spreadsheet
+        from django.core.exceptions import ValidationError
+
+        with pytest.raises(ValidationError):
+            validate_uploaded_spreadsheet(upload)
+
+    def test_nul_bytes_are_rejected_even_when_the_rest_is_valid_utf8(self):
+        self._rejects(
+            "a.csv", b"product_name,category,price\nA,B\x00,1\n", "invalid_spreadsheet"
+        )
+
+    def test_non_utf8_csv_gets_the_actionable_excel_hint(self):
+        message = self._rejects(
+            "a.csv",
+            "product_name,category,price\nسرم,C,1\n".encode("cp1256"),
+            "invalid_csv_encoding",
+        )
+        assert "UTF-8" in message
+
+    def test_text_the_sniffer_cannot_make_sense_of_is_rejected(self):
+        # The sniffer's rejection path. It is a very weak filter (see the validator's
+        # notes: it accepts even a single character), so this uses the one kind of
+        # text it does refuse — the text header of a PDF, valid UTF-8 with no NULs.
+        pdf_header = (
+            "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<< /Type /Catalog >>\n".encode()
+        )
+        self._rejects("a.csv", pdf_header, "invalid_spreadsheet")
+
+    def test_the_sniffer_alone_accepts_almost_any_text_which_is_why_it_is_not_the_defence(
+        self,
+    ):
+        for text in (b"a", b"justoneword", b"hello world", b'{"a": 1, "b": [1, 2]}'):
+            self._validate("a.csv", text)  # all pass the validator
+
+    def test_plain_text_named_xlsx_is_rejected(self):
+        message = self._rejects(
+            "a.xlsx", b"this is just a text file", "invalid_spreadsheet"
+        )
+        assert "valid .xlsx" in message
+
+    def test_a_zip_that_is_not_a_workbook_is_rejected_not_a_crash(self):
+        # Opens fine as a ZIP; openpyxl then fails with KeyError — not InvalidFileException.
+        self._rejects("a.xlsx", _zip_bytes({"hello.txt": "hi"}), "invalid_spreadsheet")
+
+    def test_corrupt_sheet_xml_at_the_start_is_caught_by_reading_the_first_row(self):
+        # load_workbook(read_only=True) alone never opens a sheet; reading the first row
+        # is what parses the sheet XML. (Corruption further in is caught at parse time:
+        # see test_corrupt_sheet_xml_deep_in_the_file_is_a_400_not_a_500.)
+        broken = _xlsx_with_replaced_member(
+            make_xlsx(good_rows()),
+            "xl/worksheets/sheet1.xml",
+            lambda d: d.replace(b"<sheetData>", b"<sheetData><<<garbage", 1),
+        )
+        self._rejects("a.xlsx", broken, "invalid_spreadsheet")
+
+    def test_a_zip_bomb_is_rejected_from_its_declared_size(self):
+        # ~120 MB of zeros deflates to ~120 KB: it passes any size check on the upload.
+        bomb = _zip_bytes({"xl/sharedStrings.xml": bytes(120 * 1024 * 1024)})
+        assert len(bomb) < 1024 * 1024
+        self._rejects("a.xlsx", bomb, "spreadsheet_too_large")
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "data.txt",
+            "report.pdf",
+            "archive.zip",
+            "noextension",
+            "x.csv.exe",
+            "sheet.xlsm",
+        ],
+    )
+    @pytest.mark.parametrize("content_kind", ["csv", "xlsx"])
+    def test_unsupported_extension_is_rejected_whatever_the_content(
+        self, name, content_kind
+    ):
+        content = (
+            make_csv(good_rows()) if content_kind == "csv" else make_xlsx(good_rows())
+        )
+        message = self._rejects(name, content, "unsupported_spreadsheet_format")
+        assert "Unsupported file type" in message
+
+    def test_old_xls_gets_its_own_message(self):
+        assert ".xls" in self._rejects("a.xls", b"x", "unsupported_spreadsheet_format")
+
+    def test_size_limit_is_enforced_before_any_parsing(self):
+        from core.validators import MAX_IMPORT_FILE_SIZE_MB
+
+        too_big = b"a,b,c\n" * ((MAX_IMPORT_FILE_SIZE_MB * 1024 * 1024) // 6 + 1)
+        with _mock.patch(
+            "csv.Sniffer.sniff", side_effect=AssertionError("parsed")
+        ), _mock.patch("openpyxl.load_workbook", side_effect=AssertionError("parsed")):
+            for name in ("big.csv", "big.xlsx"):
+                message = self._rejects(name, too_big, "import_file_too_large")
+                assert "larger than 5 MB" in message
+
+    def test_limit_is_a_single_source_of_truth_with_the_importer(self):
+        from core.validators import MAX_IMPORT_FILE_SIZE_MB
+        from dashboard import product_import
+
+        assert product_import.MAX_IMPORT_BYTES == MAX_IMPORT_FILE_SIZE_MB * 1024 * 1024
+
+
+@pytest.mark.django_db
+class TestBulkImportContentValidation:
+    """The same checks through the real endpoint: status, error shape, and what runs."""
+
+    def _assert_file_error(self, resp, fragment):
+        assert resp.status_code == 400, getattr(resp, "data", resp)
+        assert fragment in str(resp.data["file"])
+
+    @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+    def test_genuinely_valid_file_passes_validation_and_imports(
+        self, admin_client, taxonomy, fmt
+    ):
+        build, name, _ = FORMATS[fmt]
+        resp = post_import(admin_client, build(good_rows()), name=name)
+        assert resp.status_code == 200, resp.data
+        assert resp.data["total_rows"] == 3 and resp.data["error_count"] == 0
+
+    @pytest.mark.parametrize("name", ["big.csv", "big.xlsx"])
+    def test_oversized_file_is_rejected_before_any_parsing(self, admin_client, name):
+        big = b"PK\x03\x04" + b"0" * (5 * 1024 * 1024 + 1)
+        with _mock.patch(
+            "dashboard.product_import.parse_import_file",
+            side_effect=AssertionError("parsing was attempted"),
+        ), _mock.patch("openpyxl.load_workbook", side_effect=AssertionError("parsed")):
+            resp = post_import(admin_client, big, name=name)
+        self._assert_file_error(resp, "larger than 5 MB")
+
+    def test_csv_extension_with_binary_content_is_rejected(self, admin_client):
+        with _mock.patch(
+            "dashboard.product_import.parse_import_file",
+            side_effect=AssertionError("parsing was attempted"),
+        ):
+            resp = post_import(admin_client, bytes(range(256)) * 8, name="data.csv")
+        self._assert_file_error(resp, "valid CSV")
+
+    def test_xlsx_extension_with_plain_text_is_a_clean_400_not_a_500(
+        self, admin_client
+    ):
+        # The shape the task assumed openpyxl reports as InvalidFileException; it is
+        # really zipfile.BadZipFile, which would have escaped as a server error.
+        with _mock.patch(
+            "dashboard.product_import.parse_import_file",
+            side_effect=AssertionError("parsing was attempted"),
+        ):
+            resp = post_import(admin_client, b"just a renamed text file", name="c.xlsx")
+        self._assert_file_error(resp, "valid .xlsx")
+
+    @pytest.mark.parametrize("name", ["notes.txt", "report.pdf"])
+    def test_unsupported_extension_is_rejected_even_with_perfect_content(
+        self, admin_client, taxonomy, name
+    ):
+        resp = post_import(admin_client, make_csv(good_rows()), name=name)
+        self._assert_file_error(resp, "Unsupported file type")
+
+    def test_corrupt_sheet_xml_deep_in_the_file_is_a_400_not_a_500(self, admin_client):
+        # The validator only reads the first row, so corruption AFTER the first 16 KB
+        # parse chunk passes it and reaches the importer. That used to escape as an
+        # unhandled xml ParseError (a 500); it is now a FileError like any bad xlsx.
+        rows = [
+            {
+                "product_name": f"Product number {i}",
+                "category": "Skincare",
+                "price": "1000",
+            }
+            for i in range(600)
+        ]
+        data = make_xlsx(rows)
+        broken = _xlsx_with_replaced_member(
+            data, "xl/worksheets/sheet1.xml", lambda d: d[:-300] + b"<row r='9999'><c "
+        )
+        resp = post_import(admin_client, broken, name="c.xlsx")
+        self._assert_file_error(resp, "valid .xlsx")
+
+    @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
+    def test_row_cap_stops_reading_instead_of_loading_the_whole_file(
+        self, admin_client, fmt
+    ):
+        # A measured 4 MB / 300,000-row xlsx took ~54 s and ~360 MB to be refused for
+        # having more than 1,000 rows, because the count was checked after reading it all.
+        # With the cap lowered to 5, "more than" can only come from stopping early.
+        rows = [
+            {"product_name": f"P{i}", "category": "Skincare", "price": "1000"}
+            for i in range(50)
+        ]
+        build, name, _ = FORMATS[fmt]
+        with _mock.patch("dashboard.product_import.MAX_IMPORT_ROWS", 5):
+            resp = post_import(admin_client, build(rows), name=name)
+        self._assert_file_error(resp, "more than 5 data rows")
+
+    def test_text_that_fools_the_sniffer_is_still_stopped_downstream(
+        self, admin_client
+    ):
+        # Documented residual risk: csv.Sniffer accepts prose/JSON/HTML as "CSV". The
+        # validator lets this through (it is valid UTF-8 text with a repeating
+        # delimiter), and the importer's schema check is what refuses it.
+        from core.validators import validate_uploaded_spreadsheet
+
+        prose = b'{"a": 1, "b": [1, 2, 3]}\n{"c": 2, "d": [4, 5, 6]}\n'
+        validate_uploaded_spreadsheet(SimpleUploadedFile("x.csv", prose))  # passes
+        resp = post_import(admin_client, prose, name="x.csv")
+        self._assert_file_error(resp, "Unknown column(s)")
+
+    def test_a_cell_is_data_never_code(self, admin_client, taxonomy):
+        # Whatever got a payload into a cell, it lands as a plain string field value.
+        rows = [
+            {
+                "product_name": '=HYPERLINK("http://evil")<script>alert(1)</script>',
+                "category": "Skincare",
+                "price": "1000",
+            }
+        ]
+        resp = post_import(admin_client, make_csv(rows), dry_run="false")
+        assert resp.status_code == 200
+        from shop.models import Product
+
+        product = Product.objects.get(name__startswith="=HYPERLINK")
+        assert "<script>" in product.name  # stored verbatim as text; never evaluated
+
+    def test_non_admin_is_still_refused_before_any_file_handling(self, customer_client):
+        resp = post_import(customer_client, make_csv(good_rows()))
+        assert resp.status_code == 403
 
 
 @pytest.mark.django_db

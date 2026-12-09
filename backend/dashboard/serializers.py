@@ -11,6 +11,7 @@ from core.validators import (
     CATEGORY_IMAGE_MAX_MB,
     PRODUCT_IMAGE_MAX_MB,
     validate_uploaded_image,
+    validate_uploaded_spreadsheet,
 )
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -1040,3 +1041,11 @@ class BulkProductImportSerializer(serializers.Serializer):
 
     file = serializers.FileField()
     dry_run = serializers.BooleanField(default=True)
+
+    def validate_file(self, value):
+        # Content check BEFORE the importer reads the file as data
+        # (core.validators.validate_uploaded_spreadsheet — see its notes on how
+        # strong that check is for each format). Same hook shape as the image
+        # serializers, and the same {"file": [message]} 400 the importer's own
+        # FileError produces.
+        return validate_uploaded_spreadsheet(value)

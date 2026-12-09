@@ -1,3 +1,5 @@
+from core.admin_mixins import ContentValidatedImageAdminMixin
+from core.validators import AVATAR_MAX_MB
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.urls import reverse
@@ -80,7 +82,8 @@ class UserAdmin(BaseUserAdmin):
 
 
 @admin.register(Profile)
-class ProfileAdmin(admin.ModelAdmin):
+class ProfileAdmin(ContentValidatedImageAdminMixin, admin.ModelAdmin):
+    image_upload_limits = {"image": AVATAR_MAX_MB}
     list_display = (
         "user",
         "get_fullname",

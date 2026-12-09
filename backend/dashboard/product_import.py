@@ -86,6 +86,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from core.validators import MAX_IMPORT_FILE_SIZE_MB
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from shop.models import (
@@ -103,7 +104,9 @@ from shop.text_utils import normalize_persian_text
 
 logger = logging.getLogger(__name__)
 
-MAX_IMPORT_BYTES = 5 * 1024 * 1024
+# Shared with core.validators.validate_uploaded_spreadsheet (the serializer runs it first;
+# this stays as defence in depth because parse_import_file is a public function).
+MAX_IMPORT_BYTES = MAX_IMPORT_FILE_SIZE_MB * 1024 * 1024
 # Each row costs several queries inside one long transaction; larger catalogs
 # should be split into files (and each file's dry run reviewed) rather than
 # risking a request timeout.
@@ -344,6 +347,15 @@ def _undo_csv_safe(cell: str) -> str:
     return cell
 
 
+def _too_many_rows() -> "FileError":
+    # Raised the moment the cap is crossed, so the message cannot give the real
+    # total: the point is NOT to read the rest of the file to find out.
+    return FileError(
+        f"The file has more than {MAX_IMPORT_ROWS} data rows; the limit is "
+        f"{MAX_IMPORT_ROWS} per import. Split it into smaller files."
+    )
+
+
 def _parse_csv(data: bytes):
     try:
         text = data.decode("utf-8-sig")
@@ -353,9 +365,19 @@ def _parse_csv(data: bytes):
         ) from None
     first_line = text.split("\n", 1)[0]
     delimiter = max(",;\t", key=first_line.count)  # Excel locales differ
+    records, blanks, data_rows = [], 0, 0
     try:
-        reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-        records = list(reader)
+        for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+            records.append(row)
+            is_blank = not any(cell.strip() for cell in row)
+            blanks = blanks + 1 if is_blank else 0
+            if blanks > MAX_BLANK_ROWS_IN_A_ROW:
+                break
+            # Stop at the cap instead of materialising every row of the file first.
+            if len(records) > 1 and not is_blank:
+                data_rows += 1
+                if data_rows > MAX_IMPORT_ROWS:
+                    raise _too_many_rows()
     except csv.Error as exc:
         raise FileError(f"Could not read the CSV: {exc}") from None
     return records[:1] + [[_undo_csv_safe(cell) for cell in row] for row in records[1:]]
@@ -373,12 +395,27 @@ def _parse_xlsx(data: bytes):
         raise FileError("This is not a valid .xlsx file.") from None
     try:
         sheet = workbook.worksheets[0]  # the first sheet; others are ignored
-        records, blanks = [], 0
+        records, blanks, data_rows = [], 0, 0
         for values in sheet.iter_rows(values_only=True):
             records.append(list(values))
-            blanks = blanks + 1 if not any(v not in (None, "") for v in values) else 0
+            is_blank = not any(v not in (None, "") for v in values)
+            blanks = blanks + 1 if is_blank else 0
             if blanks > MAX_BLANK_ROWS_IN_A_ROW:
                 break
+            # read_only loading is lazy, so a measured 4 MB / 300,000-row file used to
+            # cost ~54 s and ~360 MB before being rejected for having > 1,000 rows.
+            if len(records) > 1 and not is_blank:
+                data_rows += 1
+                if data_rows > MAX_IMPORT_ROWS:
+                    raise _too_many_rows()
+    except FileError:
+        raise
+    except (
+        Exception
+    ):  # noqa: BLE001 — a ZIP that opens can still hold corrupt sheet XML
+        # (xml ParseError, zlib.error, a workbook with no sheets -> IndexError, ...).
+        # None of these were caught before, so such a file was an unhandled 500.
+        raise FileError("This is not a valid .xlsx file.") from None
     finally:
         workbook.close()
     return records

@@ -1,3 +1,5 @@
+from core.admin_mixins import ContentValidatedImageAdminMixin
+from core.validators import BLOG_COVER_MAX_MB
 from django.contrib import admin
 from django.utils.html import format_html
 
@@ -40,7 +42,8 @@ class PostProductTagInline(admin.TabularInline):
 
 
 @admin.register(Post)
-class PostAdmin(admin.ModelAdmin):
+class PostAdmin(ContentValidatedImageAdminMixin, admin.ModelAdmin):
+    image_upload_limits = {"cover_image": BLOG_COVER_MAX_MB}
     list_display = [
         "title",
         "category",

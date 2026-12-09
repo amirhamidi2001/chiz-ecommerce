@@ -8,6 +8,7 @@ Never import this file directly — use development.py or production.py.
 from datetime import timedelta
 from pathlib import Path
 
+from core.ip_allowlist import parse_ip_allowlist, parse_path_prefixes
 from decouple import config
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
@@ -31,7 +32,11 @@ INSTALLED_APPS = [
     "django.contrib.sitemaps",
     "django.contrib.postgres",  # full-text search (shop.Product.search_vector)
     # Third-party
+    "axes",  # login lockout (see the AXES_* block below)
     "corsheaders",
+    # django-csp. Listing the app is what registers its system checks (notably csp.E001,
+    # which hard-errors on any legacy CSP_* setting); it ships no models or migrations.
+    "csp",
     "rest_framework",
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",
@@ -68,6 +73,18 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Admin IP allowlist (core/middleware.py). Early on purpose: a refused admin request is
+    # answered before sessions, auth, locale or CSRF do any work. After SecurityMiddleware so
+    # the 403 still gets its security headers (and the HTTPS redirect still runs first), and
+    # after CorsMiddleware so a refused cross-origin API call (see EXTRA_PREFIXES) is readable
+    # as a 403 by the browser instead of surfacing as an opaque CORS error. Does nothing while
+    # ADMIN_IP_ALLOWLIST is empty.
+    "core.middleware.AdminIPAllowlistMiddleware",
+    # Content-Security-Policy header (django-csp 4.x; policy in CONTENT_SECURITY_POLICY below).
+    # The django-csp docs say order does not matter unless another middleware edits the header
+    # or a nonce is used (neither applies here); it sits right after SecurityMiddleware, with the
+    # other security-header middleware, by convention.
+    "csp.middleware.CSPMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     # Picks the per-request language from the Accept-Language header (limited
     # to LANGUAGES, falling back to LANGUAGE_CODE = "fa"). Must sit after
@@ -78,6 +95,9 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # django-axes: must be the LAST middleware (documented requirement). It only renders the
+    # lockout response on the way out; it does not conflict with request-phase middleware.
+    "axes.middleware.AxesMiddleware",
 ]
 
 ROOT_URLCONF = "core.urls"
@@ -167,6 +187,50 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ─── Custom User Model ────────────────────────────────────────────────────────
 AUTH_USER_MODEL = "accounts.User"
+
+# axes' backend must come FIRST: it vetoes authentication for locked-out accounts before
+# ModelBackend gets a chance to check the password. (No custom backends existed before this.)
+AUTHENTICATION_BACKENDS = [
+    "axes.backends.AxesStandaloneBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+
+# ─── Account lockout (django-axes 9.x) ─────────────────────────────────────────
+# A second layer behind AuthSensitiveRateThrottle (10 requests/min per IP, Epic 2 Task 2.4.1.4):
+# the throttle slows a client down; this locks the ATTACKED ACCOUNT after repeated failures.
+#
+# SCOPE: the email/password LoginView only (accounts/views.py, see accounts/lockout.py).
+#   * Django admin login is covered too, automatically (it goes through authenticate()).
+#   * OTP verification is deliberately NOT wired into axes: OTPVerifyView never calls
+#     authenticate(), and it already has purpose-built protection (OTP_MAX_VERIFICATION_ATTEMPTS
+#     per code + PhoneOTPRequestThrottle, 3 codes per 10 min per phone). Details and the residual
+#     guess budget: backend/docs/adr/0006-account-lockout.md.
+#
+# LOCKOUT KEY = the attempted account ("username", i.e. the email), NOT the source IP:
+#   * IP-keyed lockout is bypassed by rotating IPs, and is a denial-of-service on its own: one
+#     attacker (or one failed-login-happy user) behind a shared corporate/NAT address locks out
+#     everyone behind it.
+#   * Account-keyed lockout catches a distributed attacker hammering ONE account.
+#   * Cost, stated honestly: anyone who knows an email can lock THAT account out for the cool-off.
+#     The per-IP throttle bounds how fast one source can do it; axes still records the attempts
+#     for ops. Non-existent emails lock the same way, so lockout never reveals which emails exist.
+# axes.W006 warns about exactly this choice ("does not contain 'ip_address'"); it is silenced below
+# because the choice is deliberate, not an oversight.
+AXES_FAILURE_LIMIT = 5
+AXES_COOLOFF_TIME = timedelta(
+    hours=1
+)  # explicit timedelta: a bare `1` would mean hours too
+AXES_LOCKOUT_PARAMETERS = ["username"]
+# Reads the email from either the JWT login ("email") or the Django admin form ("username").
+AXES_USERNAME_CALLABLE = "accounts.lockout.get_lockout_username"
+AXES_RESET_ON_SUCCESS = True  # a successful login clears that account's failure count
+# Fixed 1-hour lock measured from the failure that triggered it. With axes' default (True) every
+# attempt made WHILE locked restarts the clock, so a legitimate user who keeps retrying extends
+# their own lockout, and anyone poking the account can hold it locked indefinitely.
+AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
+# Adds Retry-After to axes' own lockout responses (Django admin). LoginView sets it itself.
+AXES_ENABLE_RETRY_AFTER_HEADER = True
+SILENCED_SYSTEM_CHECKS = ["axes.W006"]
 
 
 # ─── Django REST Framework ────────────────────────────────────────────────────
@@ -354,6 +418,77 @@ CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers.DatabaseScheduler"
 # ─── CORS ─────────────────────────────────────────────────────────────────────
 # Override in environment-specific files as needed.
 CORS_ALLOW_CREDENTIALS = True
+
+
+# ─── Admin access restriction by network origin ────────────────────────────────
+# Where the Django admin is mounted. Defined HERE (not in core/urls.py) so the route and
+# AdminIPAllowlistMiddleware read the same value.
+ADMIN_URL = config("ADMIN_URL", default="admin/")
+
+# Comma-separated IP addresses / CIDR ranges allowed to reach the admin, e.g.
+#   ADMIN_IP_ALLOWLIST=203.0.113.5,198.51.100.0/24,2001:db8::/32
+# EMPTY BY DEFAULT = the middleware does nothing. Deliberate: an unset or mistyped value in a
+# deployment you cannot reach must not lock every admin out. Opt in by populating it with REAL
+# office/VPN egress ranges. Invalid entries stop the app at startup (they are never dropped).
+ADMIN_IP_ALLOWLIST = config("ADMIN_IP_ALLOWLIST", default="", cast=parse_ip_allowlist)
+
+# Further URL prefixes to put behind the SAME allowlist, e.g. ADMIN_IP_ALLOWLIST_EXTRA_PREFIXES=
+# api/dashboard/. The React admin panel talks to /api/dashboard/ (staff-only API with full
+# create/update/delete over products, orders and users): restricting only the Django admin
+# leaves a stolen staff credential fully usable from anywhere through it. Empty by default.
+ADMIN_IP_ALLOWLIST_EXTRA_PREFIXES = config(
+    "ADMIN_IP_ALLOWLIST_EXTRA_PREFIXES", default="", cast=parse_path_prefixes
+)
+
+# Whether to read the client address from X-Forwarded-For instead of REMOTE_ADDR. Default OFF:
+# any client can send that header. Turn it on ONLY if a trusted reverse proxy is the sole path to
+# Django (the prod compose file currently publishes Daphne on 8000 directly: close that first).
+TRUST_X_FORWARDED_FOR = config("TRUST_X_FORWARDED_FOR", default=False, cast=bool)
+# How many trusted proxies append to X-Forwarded-For in front of Django (client -> nginx -> Daphne
+# is 1; client -> CDN -> nginx -> Daphne is 2). The client is the Nth entry from the RIGHT.
+TRUSTED_PROXY_COUNT = config("TRUSTED_PROXY_COUNT", default=1, cast=int)
+
+
+# ─── Content-Security-Policy (django-csp 4.x) ───────────────────────────────────
+# READ THIS BEFORE EDITING THE DIRECTIVES — this policy covers ONLY responses that Django itself
+# produces: the Django admin (HTML), the JSON API, sitemap.xml and the /share/product/ preview.
+# It does NOT protect the React storefront: index.html is served by the separate nginx container
+# (frontend/nginx.conf) and Django never sees that request. The storefront's own policy — CDN
+# stylesheet + its icon font, API/media origin for images and fetch, the wss:// socket, the Google
+# Maps iframe — has to be sent by nginx. Directives and rationale: backend/docs/adr/0005-content-
+# security-policy.md.
+#
+# So this one is deliberately strict and 'self'-only: the admin loads everything from its own static
+# files, so allowing a CDN here would loosen it for no gain. Django's own pages need no inline
+# script, no eval and no third-party origin (verified against the admin templates and the project's
+# custom admin template).
+#
+# Deliberately excluded: /api/schema/ (Swagger UI + ReDoc). drf-spectacular renders inline
+# <script>/<style> blocks and loads its bundles from cdn.jsdelivr.net and fonts from Google Fonts,
+# so the policy above would blank both pages. They carry no CSP, exactly as before this change.
+#
+# Production ships this in REPORT-ONLY mode first — see production.py (CSP_REPORT_ONLY).
+#
+# NOTE: django-csp 4.x only reads the dict settings below. Do NOT add legacy CSP_* settings (e.g.
+# CSP_REPORT_ONLY, CSP_DEFAULT_SRC): the package raises csp.E001 (an Error-level check, which
+# blocks `manage.py migrate`/`runserver`) when it finds any.
+CONTENT_SECURITY_POLICY = {
+    "DIRECTIVES": {
+        "default-src": ["'self'"],
+        "script-src": ["'self'"],
+        "style-src": ["'self'"],
+        "img-src": ["'self'", "data:"],
+        "font-src": ["'self'"],
+        "connect-src": ["'self'"],
+        "object-src": ["'none'"],
+        "base-uri": ["'self'"],
+        "form-action": ["'self'"],
+        # Nothing may frame this site. Same intent as X_FRAME_OPTIONS = "DENY" (kept for browsers
+        # that predate frame-ancestors).
+        "frame-ancestors": ["'none'"],
+    },
+    "EXCLUDE_URL_PREFIXES": ["/api/schema/"],
+}
 
 
 # ─── OTP (phone-based login/registration) ──────────────────────────────────────

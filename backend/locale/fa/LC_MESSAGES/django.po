@@ -91,6 +91,15 @@ msgstr "ثبت‌نام"
 msgid "Password Reset"
 msgstr "بازیابی رمز عبور"
 
+#: accounts/lockout.py:77
+msgid "Too many failed login attempts. This account is locked."
+msgstr "تلاش‌های ناموفق ورود بیش از حد مجاز بود. این حساب قفل شده است."
+
+#: accounts/lockout.py:82
+#, python-format
+msgid "Too many failed login attempts. Try again in about %(minutes)d min."
+msgstr "تلاش‌های ناموفق ورود بیش از حد مجاز بود. حدود %(minutes)d دقیقه دیگر دوباره تلاش کنید."
+
 #: accounts/serializers.py:105
 msgid "Enter a valid phone number."
 msgstr "شماره تلفن معتبر وارد کنید."

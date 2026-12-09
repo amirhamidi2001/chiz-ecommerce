@@ -1,5 +1,11 @@
 from datetime import timedelta
 
+from core.admin_mixins import ContentValidatedImageAdminMixin
+from core.validators import (
+    BRAND_LOGO_MAX_MB,
+    CATEGORY_IMAGE_MAX_MB,
+    PRODUCT_IMAGE_MAX_MB,
+)
 from django.contrib import admin
 from django.db.models import F
 from django.utils import timezone
@@ -21,7 +27,8 @@ from .services import refresh_product_review_stats
 
 
 @admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
+class CategoryAdmin(ContentValidatedImageAdminMixin, admin.ModelAdmin):
+    image_upload_limits = {"image": CATEGORY_IMAGE_MAX_MB}
     list_display = ("id", "name", "slug", "parent", "created_at")
     list_filter = ("parent",)
     search_fields = ("name", "slug")
@@ -32,7 +39,8 @@ class CategoryAdmin(admin.ModelAdmin):
 
 
 @admin.register(Brand)
-class BrandAdmin(admin.ModelAdmin):
+class BrandAdmin(ContentValidatedImageAdminMixin, admin.ModelAdmin):
+    image_upload_limits = {"logo": BRAND_LOGO_MAX_MB}
     list_display = ("id", "name", "slug")
     search_fields = ("name", "slug")
     # No prepopulated slug: the admin JS strips every non-ASCII character, so a
@@ -85,7 +93,8 @@ def mark_regulatory_verified(modeladmin, request, queryset):
 
 
 @admin.register(Product)
-class ProductAdmin(admin.ModelAdmin):
+class ProductAdmin(ContentValidatedImageAdminMixin, admin.ModelAdmin):
+    image_upload_limits = {"thumbnail": PRODUCT_IMAGE_MAX_MB}
     list_display = (
         "id",
         "name",
