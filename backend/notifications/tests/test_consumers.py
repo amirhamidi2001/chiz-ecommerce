@@ -22,11 +22,12 @@ from asgiref.sync import sync_to_async
 from channels.layers import get_channel_layer
 from channels.testing import WebsocketCommunicator
 from django.db import transaction
+from rest_framework_simplejwt.tokens import RefreshToken
+
 from notifications.consumers import notification_group_name
 from notifications.models import NotificationTemplate, UserNotification
 from notifications.services import notify
 from notifications.services_inapp import create_in_app_notification
-from rest_framework_simplejwt.tokens import RefreshToken
 from shop.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)

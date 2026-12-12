@@ -25,7 +25,6 @@ import io
 import os
 
 import pytest
-from core.validators import UploadedImageValidator
 from django.apps import apps
 from django.contrib import admin
 from django.contrib.auth import get_user_model
@@ -35,6 +34,8 @@ from django.db import models
 from django.test import RequestFactory
 from PIL import Image
 from rest_framework import serializers
+
+from core.validators import UploadedImageValidator
 
 pytestmark = pytest.mark.django_db
 

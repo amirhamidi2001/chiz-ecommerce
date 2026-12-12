@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import pytest
 from django.utils import timezone
+
 from notifications.models import NotificationLog, NotificationTemplate
 from shop.social_preview import frontend_product_url
 from shop.tasks import deactivate_expired_variants, notify_stock_alert_subscribers

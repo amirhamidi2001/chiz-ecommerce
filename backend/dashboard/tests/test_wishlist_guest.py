@@ -17,13 +17,6 @@ Sections:
 from datetime import timedelta
 
 import pytest
-from accounts.models import OTPCode
-from accounts.services.otp import generate_otp
-from dashboard.models import Wishlist
-from dashboard.services import (
-    get_wishlist_owner_kwargs,
-    merge_session_wishlist_into_user_wishlist,
-)
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
@@ -34,6 +27,14 @@ from django.test import RequestFactory
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from accounts.models import OTPCode
+from accounts.services.otp import generate_otp
+from dashboard.models import Wishlist
+from dashboard.services import (
+    get_wishlist_owner_kwargs,
+    merge_session_wishlist_into_user_wishlist,
+)
 
 User = get_user_model()
 

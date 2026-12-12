@@ -22,14 +22,15 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from cart.models import Cart, CartItem
-from cart.serializers import CartItemSerializer
-from dashboard.models import Wishlist
-from dashboard.services import get_purchasable_variants, move_wishlist_item_to_cart
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from cart.models import Cart, CartItem
+from cart.serializers import CartItemSerializer
+from dashboard.models import Wishlist
+from dashboard.services import get_purchasable_variants, move_wishlist_item_to_cart
 
 WISHLIST_URL = "/api/dashboard/wishlist/"
 MOVE_ALL_URL = f"{WISHLIST_URL}move-all-to-cart/"

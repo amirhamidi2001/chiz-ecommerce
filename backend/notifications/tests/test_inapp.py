@@ -9,10 +9,11 @@ from datetime import timedelta
 import pytest
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient
+
 from notifications.models import NotificationLog, NotificationTemplate, UserNotification
 from notifications.services import notify
 from notifications.services_inapp import _build_link_url, create_in_app_notification
-from rest_framework.test import APIClient
 from shop.tests.factories import UserFactory
 
 Event = NotificationTemplate.Event

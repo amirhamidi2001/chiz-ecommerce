@@ -1,9 +1,10 @@
 import factory
 import pytest
-from blog.models import Category, Comment, Post, Tag
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from rest_framework.test import APIClient, APIRequestFactory
+
+from blog.models import Category, Comment, Post, Tag
 
 User = get_user_model()
 

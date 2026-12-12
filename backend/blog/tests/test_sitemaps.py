@@ -4,6 +4,7 @@ published posts only."""
 from urllib.parse import urlparse
 
 import pytest
+
 from blog.models import Post
 from blog.sitemaps import BlogSitemap
 from blog.tests.conftest import DraftPostFactory, PostFactory

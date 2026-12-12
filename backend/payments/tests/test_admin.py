@@ -1,10 +1,11 @@
 from decimal import Decimal
 
-from accounts.models import UserType
 from django.contrib.admin import helpers
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 from django.test import Client, TestCase
+
+from accounts.models import UserType
 from order.models import Order
 from order.tests.factories import make_variant
 from payments.models import PaymentAdminOverride, PaymentTransaction

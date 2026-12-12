@@ -1,9 +1,10 @@
 from decimal import Decimal
 
-from cart.models import Cart, CartItem
-from order.tests.factories import make_cart_with_items, make_user, make_variant
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
+
+from cart.models import Cart, CartItem
+from order.tests.factories import make_cart_with_items, make_user, make_variant
 from shipping.models import ShippingCarrier, ShippingRate
 
 QUOTE_URL = "/api/shipping/quote/"

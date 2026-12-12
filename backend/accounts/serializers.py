@@ -1,6 +1,5 @@
 import re
 
-from core.images import image_variant_url
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -9,6 +8,8 @@ from django.utils.http import urlsafe_base64_decode
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
+
+from core.images import image_variant_url
 
 from .tokens import password_reset_token
 from .validators import iranian_phone_regex, normalize_iranian_phone

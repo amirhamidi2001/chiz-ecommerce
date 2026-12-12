@@ -7,12 +7,13 @@ header (resolved by LocaleMiddleware), default to Persian when the header is
 absent, and fall back cleanly in both directions.
 """
 
-from cart.models import Cart
 from django.test import override_settings
 from django.utils import translation
-from order.serializers import OrderCreateSerializer
 from rest_framework import serializers, status
 from rest_framework.test import APITestCase
+
+from cart.models import Cart
+from order.serializers import OrderCreateSerializer
 
 from .factories import (
     make_cart_with_items,

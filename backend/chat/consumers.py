@@ -1,11 +1,12 @@
 import json
 import logging
 
-from accounts.models import Profile
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
 from django.utils.translation import gettext as _
+
+from accounts.models import Profile
 
 from .models import ChatMessage, ChatRoom
 

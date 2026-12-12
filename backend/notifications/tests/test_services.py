@@ -17,6 +17,7 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext  # noqa: F401
+
 from notifications.models import NotificationLog, NotificationTemplate
 from notifications.services import DEFAULT_CUSTOMER_NAME, _default_channels_for, notify
 from shop.tests.factories import UserFactory

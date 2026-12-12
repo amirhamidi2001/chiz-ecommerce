@@ -2,10 +2,6 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from accounts.models import OTPCode
-from accounts.services.otp import generate_otp
-from accounts.throttles import AuthSensitiveRateThrottle
-from accounts.tokens import password_reset_token
 from axes.models import AccessAttempt
 from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
@@ -16,6 +12,11 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from accounts.models import OTPCode
+from accounts.services.otp import generate_otp
+from accounts.throttles import AuthSensitiveRateThrottle
+from accounts.tokens import password_reset_token
 
 User = get_user_model()
 

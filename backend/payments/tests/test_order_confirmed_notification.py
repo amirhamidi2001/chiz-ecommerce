@@ -18,16 +18,17 @@ only run inside `captureOnCommitCallbacks(execute=True)`.
 
 from unittest.mock import patch
 
-from cart.models import Cart, CartItem
 from django.test import TestCase
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from cart.models import Cart, CartItem
 from notifications.models import NotificationLog
 from order.models import Order
 from order.tests.factories import make_variant
 from payments.gateways.base import PaymentVerifyResult
 from payments.models import PaymentTransaction
 from payments.tasks import reconcile_stuck_payment_transactions
-from rest_framework import status
-from rest_framework.test import APITestCase
 
 from .test_tasks import make_stuck_transaction
 from .test_views import make_order, make_order_item, make_user

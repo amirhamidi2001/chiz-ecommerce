@@ -14,6 +14,7 @@ TestTheReproducedBugIsFixed asserts exactly that scenario no longer happens.
 import re
 
 import pytest
+
 from shop.models import Brand, Category, Product
 
 ZWNJ = "\u200c"
@@ -163,9 +164,10 @@ class TestAdminDoesNotPrepopulateSlugs:
     """The admin's JS slugifier is ASCII-only; it would pre-fill a lossy slug (ADR 0002)."""
 
     def test_no_model_admin_prepopulates_a_slug(self):
+        from django.contrib import admin
+
         from blog.models import Category as BlogCategory
         from blog.models import Post
-        from django.contrib import admin
         from shop.models import Brand, Category, Product
 
         for model in (Category, Brand, Product, BlogCategory, Post):

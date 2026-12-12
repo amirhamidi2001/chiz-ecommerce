@@ -22,12 +22,13 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from cart.serializers import CartItemSerializer
-from core.validators import REVIEW_PHOTO_MAX_MB, validate_uploaded_image
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import SimpleTestCase, override_settings
 from django.utils import translation
+
+from cart.serializers import CartItemSerializer
+from core.validators import REVIEW_PHOTO_MAX_MB, validate_uploaded_image
 from order.models import Order
 
 FA_QUANTITY = "تعداد باید حداقل ۱ باشد."

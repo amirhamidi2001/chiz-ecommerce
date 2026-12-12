@@ -1,6 +1,11 @@
 """Blog tags: model + slugs, ?tags= filter, GET /api/blog/tags/, serializer output."""
 
 import pytest
+from django.db import IntegrityError, connection, transaction
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from rest_framework.test import APIClient, APIRequestFactory
+
 from blog.models import Post, Tag
 from blog.serializers import PostDetailSerializer, PostListSerializer
 from blog.tests.conftest import (
@@ -9,10 +14,6 @@ from blog.tests.conftest import (
     PostFactory,
     TagFactory,
 )
-from django.db import IntegrityError, connection, transaction
-from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
-from rest_framework.test import APIClient, APIRequestFactory
 
 
 def url_tags():

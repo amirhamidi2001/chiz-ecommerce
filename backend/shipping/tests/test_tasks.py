@@ -14,12 +14,13 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
-from dashboard.models import IranProvince
 from django.conf import settings
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone, translation
 from django.utils.translation import trans_real
+
+from dashboard.models import IranProvince
 from notifications.models import NotificationLog
 from order.models import Order
 from order.tests.factories import make_user

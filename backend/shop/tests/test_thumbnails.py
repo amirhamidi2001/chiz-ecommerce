@@ -14,12 +14,13 @@ import io
 import os
 
 import pytest
-from accounts.models import Profile
-from blog.models import Post
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APIRequestFactory
+
+from accounts.models import Profile
+from blog.models import Post
 from shop.models import ReviewImage
 from shop.serializers import (
     BrandSerializer,

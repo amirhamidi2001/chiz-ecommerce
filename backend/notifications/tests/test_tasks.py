@@ -13,6 +13,7 @@ touches a broker: `apply_async` is always patched when notify() is the caller.
 from unittest.mock import MagicMock, patch
 
 import pytest
+
 from notifications.models import NotificationLog, NotificationTemplate
 from notifications.services import notify
 from notifications.tasks import FIRST_RETRY_DELAY_SECONDS, retry_sms_notification

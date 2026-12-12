@@ -45,11 +45,12 @@ from decimal import Decimal
 
 from django.db import connections
 from django.test import TransactionTestCase
+from rest_framework.test import APIClient
+
 from order.models import Order
 from order.tests.factories import make_variant
 from payments.gateways.base import PaymentVerifyResult
 from payments.models import PaymentTransaction
-from rest_framework.test import APIClient
 
 from .test_views import make_order, make_order_item, make_user
 

@@ -920,6 +920,7 @@ const ProductDetails = () => {
                     <NotifyMeButton key={selectedVariant.id} variantId={selectedVariant.id} />
                   ) : (
                     <button
+                      data-testid="add-to-cart"
                       onClick={handleAddToCart}
                       disabled={product.stock === 0 || addingToCart}
                       className="flex-1 bg-teal-600 text-white py-3 rounded-lg font-semibold hover:bg-teal-700 transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"

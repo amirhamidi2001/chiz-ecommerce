@@ -11,15 +11,16 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 
 import pytest
-from blog.feeds import FEED_ITEM_LIMIT, LatestPostsFeed, plain_text
-from blog.models import Post
-from blog.tests.conftest import DraftPostFactory, PostFactory, UserFactory
-from core.tests.sitemap_helpers import BACKEND_HOST
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+
+from blog.feeds import FEED_ITEM_LIMIT, LatestPostsFeed, plain_text
+from blog.models import Post
+from blog.tests.conftest import DraftPostFactory, PostFactory, UserFactory
+from core.tests.sitemap_helpers import BACKEND_HOST
 from shop.social_preview import STORE_NAME
 
 FRONTEND_URL = "https://chiz.example"

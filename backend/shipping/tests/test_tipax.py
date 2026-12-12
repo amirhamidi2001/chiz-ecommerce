@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 import pytest
+
 from shipping.providers.base import RateQuoteResult
 from shipping.providers.tipax import TipaxCarrierProvider
 

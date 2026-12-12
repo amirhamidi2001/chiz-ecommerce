@@ -1,5 +1,6 @@
-from core.images import image_variant_url
 from rest_framework import serializers
+
+from core.images import image_variant_url
 from shop.models import Product
 
 from .models import FlashSale

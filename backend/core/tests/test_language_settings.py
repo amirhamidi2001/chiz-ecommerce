@@ -10,9 +10,10 @@ The default language is read from the settings MODULE rather than the live
 working, which would otherwise make this check meaningless.
 """
 
-from core.settings import base as base_settings
 from django.conf import settings
 from django.test import SimpleTestCase
+
+from core.settings import base as base_settings
 
 
 class LanguageSettingsTests(SimpleTestCase):

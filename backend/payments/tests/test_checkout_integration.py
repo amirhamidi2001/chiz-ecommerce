@@ -27,63 +27,30 @@ import json
 import requests
 import responses
 from django.contrib.auth import get_user_model
-from order.models import Order, OrderItem
-from order.tests.factories import (
-    make_cart_with_items,
-    make_product,
-    make_shipping_rate,
-    make_variant,
-)
-from payments.gateways.zarinpal import ZarinPalGateway
-from payments.models import PaymentTransaction
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from order.models import Order, OrderItem
+from order.tests.factories import make_cart_with_items, make_product, make_variant
+from payments.gateways.zarinpal import ZarinPalGateway
+from payments.models import PaymentTransaction
 from shop.models import StockMovement
 
-User = get_user_model()
+from .checkout_helpers import (
+    INITIATE_URL,
+    ORDERS_URL,
+    SHIPPING,
+    SUBTOTAL,
+    TAX,
+    TOTAL,
+    checkout_payload,
+)
 
-ORDERS_URL = "/api/orders/"
-INITIATE_URL = "/api/payments/initiate/"
+User = get_user_model()
 
 
 def callback_url(gateway="zarinpal"):
     return f"/api/payments/callback/{gateway}/"
-
-
-VALID_CHECKOUT_PAYLOAD = {
-    "first_name": "Jane",
-    "last_name": "Smith",
-    "email": "jane@example.com",
-    "phone": "555-1234",
-    "address": "42 Elm Street",
-    "apartment": "Apt 3B",
-    "city": "Portland",
-    "state": "tehran",
-    "zip": "1234567890",
-    "country": "IR",
-    "billing_same": True,
-    "payment_method": "credit_card",
-    "card_last_four": "4242",
-    "notes": "",
-}
-
-
-def _checkout_payload(**overrides):
-    """
-    Task 7.1.1.4 made shipping_carrier_id/shipping_rate_id required on
-    OrderCreateSerializer — resolve a default rate matching this file's
-    VALID_CHECKOUT_PAYLOAD "tehran" state and merge the ids in. Uses
-    get_or_create under the hood (via make_shipping_rate), so repeated
-    calls resolve to the same underlying rows.
-    """
-    rate = make_shipping_rate(province="tehran")
-    payload = {
-        **VALID_CHECKOUT_PAYLOAD,
-        "shipping_carrier_id": rate.carrier_id,
-        "shipping_rate_id": rate.id,
-    }
-    payload.update(overrides)
-    return payload
 
 
 def zarinpal_success_response(authority="A00000000000000000000000000000000wOGYpd"):
@@ -137,10 +104,19 @@ class ZarinPalCheckoutIntegrationTests(APITestCase):
 
     def _checkout(self):
         """POST /api/orders/ — the real checkout endpoint, real payload."""
-        response = self.client.post(ORDERS_URL, _checkout_payload(), format="json")
+        response = self.client.post(ORDERS_URL, checkout_payload(), format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data["status"], Order.Status.PENDING)
-        return Order.objects.get(pk=response.data["id"])
+        order = Order.objects.get(pk=response.data["id"])
+        # Hard-coded integer-Rial expectations (Epic 14, ADR 0001), derived by
+        # hand from the fixture (2 x 500,000 + shipping + 10% tax) rather than
+        # recomputed with the production formula.
+        self.assertEqual(order.subtotal, SUBTOTAL)
+        self.assertEqual(order.shipping_cost, SHIPPING)
+        self.assertEqual(order.tax, TAX)
+        self.assertEqual(order.discount, 0)
+        self.assertEqual(order.total, TOTAL)
+        return order
 
     def _initiate(self, order):
         return self.client.post(INITIATE_URL, {"order_id": order.id}, format="json")
@@ -173,6 +149,7 @@ class ZarinPalCheckoutIntegrationTests(APITestCase):
         self.assertEqual(txn.status, PaymentTransaction.Status.PENDING)
         self.assertEqual(txn.gateway, "zarinpal")
         self.assertEqual(txn.authority, authority)
+        self.assertEqual(txn.amount, TOTAL)
         self.assertEqual(txn.amount, order.total)
 
         # Customer completes payment on ZarinPal's hosted page; ZarinPal
@@ -433,7 +410,7 @@ class ZarinPalCheckoutIntegrationRegressionGuardTests(APITestCase):
 
     @responses.activate
     def test_initiate_amount_sent_to_gateway_matches_order_total(self):
-        response = self.client.post(ORDERS_URL, _checkout_payload(), format="json")
+        response = self.client.post(ORDERS_URL, checkout_payload(), format="json")
         order = Order.objects.get(pk=response.data["id"])
 
         responses.add(
@@ -447,11 +424,12 @@ class ZarinPalCheckoutIntegrationRegressionGuardTests(APITestCase):
         self.assertEqual(len(responses.calls), 1)
         sent_payload = responses.calls[0].request.body
         sent = json.loads(sent_payload)
-        self.assertEqual(sent["amount"], int(order.total))
+        self.assertEqual(order.total, 429_900)  # 300,000 + 99,900 + 30,000 tax
+        self.assertEqual(sent["amount"], 429_900)
 
     @responses.activate
     def test_verify_amount_sent_matches_original_order_total(self):
-        response = self.client.post(ORDERS_URL, _checkout_payload(), format="json")
+        response = self.client.post(ORDERS_URL, checkout_payload(), format="json")
         order = Order.objects.get(pk=response.data["id"])
         authority = "A00000000000000000000000000000000wAMOUNT"
 
@@ -477,5 +455,6 @@ class ZarinPalCheckoutIntegrationRegressionGuardTests(APITestCase):
         self.assertEqual(len(verify_calls), 1)
 
         sent = json.loads(verify_calls[0].request.body)
-        self.assertEqual(sent["amount"], int(order.total))
+        self.assertEqual(order.total, 429_900)  # 300,000 + 99,900 + 30,000 tax
+        self.assertEqual(sent["amount"], 429_900)
         self.assertEqual(sent["authority"], authority)

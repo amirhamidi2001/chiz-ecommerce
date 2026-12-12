@@ -3,6 +3,8 @@ import re
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 
+from accounts.validators import normalize_iranian_phone
+
 _RATE_PERIOD_RE = re.compile(r"^(\d+)?([a-zA-Z]+)$")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
@@ -57,6 +59,27 @@ class PhoneOTPRequestThrottle(SimpleRateThrottle):
 
         return (num_requests, base_seconds * multiplier)
 
+    @staticmethod
+    def _canonical(phone_number):
+        """
+        The key for a phone number must be the number itself, however it was
+        typed. OTPRequestSerializer accepts 09123456789, +989123456789,
+        00989123456789 and 9123456789, trims surrounding whitespace (and a
+        trailing newline) and coerces a JSON number to a string, then
+        normalizes — so all of those are ONE phone to the OTP service. Keyed on
+        the raw value they would be many throttle buckets, and since padding
+        with spaces makes unlimited distinct strings, an attacker could send
+        unlimited OTP SMS to one victim and farm unlimited guess budgets. So
+        normalize here with the same function the serializer uses. A value
+        that is not a valid number gets the serializer's 400 and sends nothing;
+        it is keyed on its trimmed text.
+        """
+        text = str(phone_number).strip()
+        try:
+            return normalize_iranian_phone(text)
+        except ValueError:
+            return text
+
     def get_cache_key(self, request, view):
         phone_number = None
         data = getattr(request, "data", None)
@@ -67,7 +90,7 @@ class PhoneOTPRequestThrottle(SimpleRateThrottle):
                 phone_number = None
 
         if phone_number:
-            ident = phone_number
+            ident = self._canonical(phone_number)
         else:
             ident = self.get_ident(request)
 

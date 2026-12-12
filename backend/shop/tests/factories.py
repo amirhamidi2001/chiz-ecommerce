@@ -2,6 +2,7 @@ import factory
 from django.contrib.auth import get_user_model
 from django.utils.text import slugify
 from factory.django import DjangoModelFactory
+
 from shop.models import (
     Brand,
     Category,

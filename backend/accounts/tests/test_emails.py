@@ -23,8 +23,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from accounts.tokens import password_reset_token
-from accounts.views import _send_password_reset_email, _send_welcome_email
 from django.conf import settings as django_settings
 from django.core import mail
 from django.core.management import call_command
@@ -32,6 +30,9 @@ from django.utils import translation
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from django.utils.translation import trans_real
+
+from accounts.tokens import password_reset_token
+from accounts.views import _send_password_reset_email, _send_welcome_email
 from notifications.models import NotificationLog
 from notifications.tests.test_email import audit, style_of
 

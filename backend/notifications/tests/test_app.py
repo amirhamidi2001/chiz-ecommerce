@@ -22,6 +22,7 @@ class NotificationsAppRegistrationTests(SimpleTestCase):
 class NotificationTemplateAdminRegistrationTests(SimpleTestCase):
     def test_notification_template_is_registered_in_admin(self):
         from django.contrib import admin
+
         from notifications.models import NotificationTemplate
 
         self.assertIn(NotificationTemplate, admin.site._registry)

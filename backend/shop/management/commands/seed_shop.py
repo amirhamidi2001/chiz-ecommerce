@@ -24,9 +24,10 @@ in an editor; it is converted by ``z()`` before use.
 import random
 import re
 
-from core.money import to_whole_toman_rial
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+
+from core.money import to_whole_toman_rial
 from shop.models import (
     Brand,
     Category,

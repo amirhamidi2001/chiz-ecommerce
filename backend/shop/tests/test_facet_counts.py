@@ -25,6 +25,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
+
 from shop.models import HairType, Product, ProductGender, SkinType
 from shop.signals import invalidate_product_list_cache
 from shop.tests.factories import (

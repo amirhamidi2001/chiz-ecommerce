@@ -1,11 +1,12 @@
-from core.serializers import RialSerializerField
-from dashboard.models import Address, IranProvince, iran_postal_code_validator
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from rest_framework import serializers
+
+from core.serializers import RialSerializerField
+from dashboard.models import Address, IranProvince, iran_postal_code_validator
 from promotions.models import Coupon, CouponRedemption
 from promotions.services import CouponLine, validate_coupon
-from rest_framework import serializers
 from shipping.models import ShippingRate
 
 # ShipmentSerializer (Task 7.2.2.3): checked for circularity before this

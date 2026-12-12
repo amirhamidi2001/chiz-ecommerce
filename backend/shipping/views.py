@@ -6,11 +6,12 @@
 # (core/settings/base.py) — so this top-level import is safe today, same
 # reasoning as the IranProvince import in shipping/models.py and
 # shipping/serializers.py (Task 7.1.1.3).
-from cart.views import get_or_create_cart
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from cart.views import get_or_create_cart
 
 from .models import ShippingCarrier, ShippingRate
 from .serializers import ShippingQuoteSerializer

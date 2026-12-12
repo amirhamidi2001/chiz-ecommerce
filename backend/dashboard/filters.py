@@ -1,6 +1,7 @@
 import django_filters
-from blog.models import Category, Comment, Post
 from django.contrib.auth import get_user_model
+
+from blog.models import Category, Comment, Post
 from order.models import Order
 from shop.models import Product, ProductVariant
 

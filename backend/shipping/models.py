@@ -11,11 +11,12 @@
 # to a shared lower-level location (e.g. a small core app or
 # common/choices.py) that both dashboard and shipping import from —
 # not a local import hidden inside a function body.
-from core.fields import RialField, whole_toman_constraint
-from dashboard.models import IranProvince
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+
+from core.fields import RialField, whole_toman_constraint
+from dashboard.models import IranProvince
 
 
 class ShippingCarrier(models.Model):

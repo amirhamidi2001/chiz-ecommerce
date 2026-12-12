@@ -1,6 +1,7 @@
 """Behavioral product recommendations (co-purchase based)."""
 
 from django.db.models import Count
+
 from order.models import Order, OrderItem
 
 from .models import Product

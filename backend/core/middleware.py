@@ -13,9 +13,10 @@ application-side layer that still holds if the proxy config drifts or is bypasse
 import logging
 
 from asgiref.sync import iscoroutinefunction, markcoroutinefunction
-from core.ip_allowlist import ip_in_allowlist, parse_client_ip
 from django.conf import settings
 from django.http import HttpResponseForbidden
+
+from core.ip_allowlist import ip_in_allowlist, parse_client_ip
 
 logger = logging.getLogger(__name__)
 

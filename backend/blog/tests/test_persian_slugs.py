@@ -1,6 +1,7 @@
 """Task 14.4.1.2: the blog models had the same plain-slugify() bug (ADR 0002)."""
 
 import pytest
+
 from blog.models import Category, Post
 
 

@@ -59,7 +59,10 @@ const CartItemRow = ({ item, onUpdateQty, onRemove, updatingId }) => {
   const isBusy = updatingId === item.id;
 
   return (
-    <div className="flex flex-col md:grid md:grid-cols-12 gap-4 py-5 border-b border-gray-100">
+    <div
+      data-testid="cart-item"
+      className="flex flex-col md:grid md:grid-cols-12 gap-4 py-5 border-b border-gray-100"
+    >
       {/* Product Info */}
       <div className="flex gap-4 md:col-span-6">
         <div className="w-20 h-20 flex-shrink-0 bg-gray-100 rounded-lg overflow-hidden">

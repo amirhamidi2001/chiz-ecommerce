@@ -113,6 +113,7 @@ const ProductCard = ({ product, onAddToCart, imageLoading = 'lazy' }) => {
 
   return (
     <div
+      data-testid="product-card"
       className="group bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-300"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}

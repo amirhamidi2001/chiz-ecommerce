@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.test import TestCase
+
 from order.models import Order
 from payments.models import PaymentGatewayConfig, PaymentTransaction
 

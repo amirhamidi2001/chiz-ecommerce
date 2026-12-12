@@ -18,6 +18,7 @@ from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework import status
+
 from shop.admin import SearchQueryLogAdmin, ZeroResultsFilter
 from shop.models import SearchQueryLog
 from shop.tasks import log_search_query

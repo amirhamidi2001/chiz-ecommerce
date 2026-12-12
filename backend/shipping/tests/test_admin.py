@@ -1,10 +1,11 @@
 from decimal import Decimal
 from unittest.mock import patch
 
-from accounts.models import UserType
-from dashboard.models import IranProvince
 from django.contrib.admin import helpers
 from django.test import Client, TestCase
+
+from accounts.models import UserType
+from dashboard.models import IranProvince
 from order.models import Order
 from order.tests.factories import make_user
 from shipping.models import Shipment, ShippingCarrier

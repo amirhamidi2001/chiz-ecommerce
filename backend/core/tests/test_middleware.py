@@ -18,6 +18,9 @@ from pathlib import Path
 
 import pytest
 from asgiref.sync import iscoroutinefunction
+from django.http import HttpRequest, HttpResponse
+from django.urls import reverse
+
 from core.ip_allowlist import (
     ip_in_allowlist,
     parse_client_ip,
@@ -25,8 +28,6 @@ from core.ip_allowlist import (
     parse_path_prefixes,
 )
 from core.middleware import AdminIPAllowlistMiddleware
-from django.http import HttpRequest, HttpResponse
-from django.urls import reverse
 
 ALLOWED = "203.0.113.10"  # an "office" address that is on the allowlist
 OUTSIDER = "198.51.100.66"  # everyone else

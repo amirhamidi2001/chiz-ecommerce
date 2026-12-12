@@ -74,9 +74,10 @@ import threading
 
 from django.db import connections
 from django.test import TransactionTestCase
-from order.models import Order, OrderItem
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from order.models import Order, OrderItem
 
 from .factories import (
     make_cart_with_items,

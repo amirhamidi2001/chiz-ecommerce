@@ -10,6 +10,7 @@ from django.db import transaction
 from django.db.models.signals import m2m_changed, post_delete, post_save, pre_save
 from django.dispatch import receiver
 from django_redis import get_redis_connection
+
 from promotions.models import FlashSale
 
 from .models import (

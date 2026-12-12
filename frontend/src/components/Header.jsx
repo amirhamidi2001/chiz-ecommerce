@@ -166,7 +166,10 @@ const Header = () => {
           {/* ── Cart ─────────────────────────────────────────────────────── */}
           <Link to="/cart" className="relative text-emerald-700 text-xl hover:text-teal-700" aria-label="Cart">
             <i className="bi bi-cart3" />
-            <span className="absolute -top-2 -end-3 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
+            <span
+              data-testid="cart-count"
+              className="absolute -top-2 -end-3 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center"
+            >
               {cartCount}
             </span>
           </Link>

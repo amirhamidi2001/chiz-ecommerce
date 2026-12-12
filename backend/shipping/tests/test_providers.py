@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
+
 from shipping.providers import get_carrier_provider
 from shipping.providers.base import (
     CarrierProvider,

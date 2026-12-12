@@ -1,11 +1,12 @@
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from contact.models import ContactMessage
 from django.core import mail
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from contact.models import ContactMessage
 
 ENDPOINT = "/api/contact/"
 

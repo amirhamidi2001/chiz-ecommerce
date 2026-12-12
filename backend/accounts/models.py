@@ -1,4 +1,3 @@
-from core.images import WebPConversionMixin
 from django.contrib.auth.models import (
     AbstractBaseUser,
     BaseUserManager,
@@ -10,6 +9,8 @@ from django.dispatch import receiver
 from django.utils.translation import gettext_lazy as _
 from imagekit.models import ImageSpecField
 from imagekit.processors import ResizeToFill
+
+from core.images import WebPConversionMixin
 
 from .validators import iranian_phone_regex, normalize_iranian_phone
 

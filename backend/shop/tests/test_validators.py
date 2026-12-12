@@ -1,5 +1,6 @@
 import pytest
 from django.core.exceptions import ValidationError
+
 from shop.validators import _compute_ean13_check_digit, validate_ean13
 
 # A real, well-known EAN-13 (Kinder Bueno chocolate bar) commonly used as

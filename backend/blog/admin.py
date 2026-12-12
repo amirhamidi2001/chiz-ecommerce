@@ -1,7 +1,8 @@
-from core.admin_mixins import ContentValidatedImageAdminMixin
-from core.validators import BLOG_COVER_MAX_MB
 from django.contrib import admin
 from django.utils.html import format_html
+
+from core.admin_mixins import ContentValidatedImageAdminMixin
+from core.validators import BLOG_COVER_MAX_MB
 
 from .models import Category, Comment, Post, PostProductTag, Tag
 

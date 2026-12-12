@@ -18,6 +18,7 @@ from django.core.asgi import get_asgi_application
 django_asgi_app = get_asgi_application()
 
 from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
+
 from chat.middleware import JWTAuthMiddleware  # noqa: E402
 from chat.routing import websocket_urlpatterns as chat_ws_patterns  # noqa: E402
 from notifications.routing import (

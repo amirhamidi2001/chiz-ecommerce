@@ -26,12 +26,13 @@ import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
-from accounts.models import User
-from core.jalali import to_jalali_string
 from django.contrib.admin import AdminSite
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import translation
+
+from accounts.models import User
+from core.jalali import to_jalali_string
 from order.admin import OrderAdmin
 from order.models import Order
 from order.tests.factories import make_shipping_carrier, make_user

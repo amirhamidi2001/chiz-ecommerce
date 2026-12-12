@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
+
 from order.models import Order
 from order.tests.factories import make_variant
 from payments.gateways.base import PaymentVerifyResult

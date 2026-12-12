@@ -13,6 +13,7 @@ status transition, locking and idempotency around it.
 """
 
 from django.db import transaction
+
 from order.models import Order
 
 from .coupon import release_coupon_redemption

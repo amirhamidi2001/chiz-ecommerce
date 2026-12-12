@@ -13,11 +13,12 @@ regardless of which view or throttle class eventually wraps it.
 import logging
 import secrets
 
-from accounts.models import OTPCode
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.utils import timezone
 from django.utils.translation import gettext as _
+
+from accounts.models import OTPCode
 from notifications.sms.base import get_sms_provider
 
 logger = logging.getLogger("accounts.otp")

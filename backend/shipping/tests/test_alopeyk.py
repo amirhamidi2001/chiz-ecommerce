@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import requests
 import responses
 from django.test import SimpleTestCase, override_settings
+
 from shipping.models import Shipment
 from shipping.providers import get_carrier_provider
 from shipping.providers.alopeyk import AloPeykCarrierProvider

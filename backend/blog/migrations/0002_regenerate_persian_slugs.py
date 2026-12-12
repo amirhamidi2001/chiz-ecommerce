@@ -5,6 +5,7 @@
 import logging
 
 from django.db import migrations
+
 from shop.text_utils import regenerate_legacy_slugs
 
 logger = logging.getLogger(__name__)

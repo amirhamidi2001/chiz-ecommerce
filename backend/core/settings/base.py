@@ -8,8 +8,9 @@ Never import this file directly — use development.py or production.py.
 from datetime import timedelta
 from pathlib import Path
 
-from core.ip_allowlist import parse_ip_allowlist, parse_path_prefixes
 from decouple import config
+
+from core.ip_allowlist import parse_ip_allowlist, parse_path_prefixes
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 # base.py lives at  backend/core/settings/base.py

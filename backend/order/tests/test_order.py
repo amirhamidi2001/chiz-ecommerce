@@ -1,15 +1,16 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from cart.models import Cart, CartItem
-from core.money import percent_of
-from dashboard.models import Address
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
-from order.models import Order, OrderItem
 from rest_framework import serializers, status
 from rest_framework.test import APITestCase
+
+from cart.models import Cart, CartItem
+from core.money import percent_of
+from dashboard.models import Address
+from order.models import Order, OrderItem
 from shipping.models import Shipment, ShippingCarrier
 from shop.models import Category, Product, StockMovement
 
@@ -1204,6 +1205,7 @@ class OrderCreateSerializerTests(TestCase):
         nullable side of an outer join.
         """
         from django.db import connection
+
         from shop.models import ProductVariant
 
         if connection.vendor == "sqlite":

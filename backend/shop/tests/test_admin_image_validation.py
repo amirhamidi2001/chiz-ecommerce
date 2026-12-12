@@ -18,6 +18,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image, ImageFile
+
 from shop.models import ProductImage
 from shop.tests.factories import ProductFactory, UserFactory
 

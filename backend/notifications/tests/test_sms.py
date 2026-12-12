@@ -1,5 +1,6 @@
 import pytest
 from django.core.exceptions import ImproperlyConfigured
+
 from notifications.sms.base import SMSProvider, get_sms_provider
 
 

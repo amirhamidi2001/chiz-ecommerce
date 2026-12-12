@@ -22,11 +22,12 @@ import struct
 import zlib
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image, ImageFile
+
 from accounts.models import Profile
 from blog.models import Post
 from core import validators
-from django.core.files.uploadedfile import SimpleUploadedFile
-from PIL import Image, ImageFile
 from shop.models import Brand, Category, Product
 
 pytestmark = pytest.mark.django_db

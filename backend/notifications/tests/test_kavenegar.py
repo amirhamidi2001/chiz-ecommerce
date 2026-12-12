@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 import requests
 from django.conf import settings as django_settings
+
 from notifications.sms import SMSProvider, get_sms_provider
 from notifications.sms.kavenegar import KavenegarSMSProvider
 

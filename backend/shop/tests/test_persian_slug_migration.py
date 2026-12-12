@@ -14,6 +14,7 @@ import importlib
 import pytest
 from django.apps import apps
 from django.utils.text import slugify
+
 from shop.models import Brand, Category, Product
 from shop.text_utils import regenerate_legacy_slugs
 

@@ -17,13 +17,6 @@ import zlib
 from types import SimpleNamespace
 
 import pytest
-from core import validators
-from core.validators import (
-    ALLOWED_IMAGE_FORMATS,
-    MAX_IMAGE_PIXELS,
-    UploadedImageValidator,
-    validate_uploaded_image,
-)
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import (
     InMemoryUploadedFile,
@@ -31,6 +24,14 @@ from django.core.files.uploadedfile import (
     TemporaryUploadedFile,
 )
 from PIL import Image, ImageFile
+
+from core import validators
+from core.validators import (
+    ALLOWED_IMAGE_FORMATS,
+    MAX_IMAGE_PIXELS,
+    UploadedImageValidator,
+    validate_uploaded_image,
+)
 
 # ─── builders ────────────────────────────────────────────────────────────────
 

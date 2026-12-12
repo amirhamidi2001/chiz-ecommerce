@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.test import SimpleTestCase
+
 from promotions.models import Coupon, FlashSale
 
 

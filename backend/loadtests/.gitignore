@@ -1,0 +1,3 @@
+# Your own runs. The committed baseline lives in baseline/.
+results/*
+!results/.gitkeep

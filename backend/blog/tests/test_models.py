@@ -1,4 +1,7 @@
 import pytest
+from django.db import IntegrityError, transaction
+from django.utils.text import slugify
+
 from blog.models import Category, Comment, Post, PostProductTag
 from blog.tests.conftest import (
     CategoryFactory,
@@ -6,8 +9,6 @@ from blog.tests.conftest import (
     PostFactory,
     ReplyFactory,
 )
-from django.db import IntegrityError, transaction
-from django.utils.text import slugify
 from shop.tests.factories import ProductFactory
 
 # ═══════════════════════════════════════════════════════════════════════════════

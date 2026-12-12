@@ -8,10 +8,11 @@ from django.core.cache import cache
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from promotions.models import FlashSale
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.throttling import AnonRateThrottle
+
+from promotions.models import FlashSale
 from shop.models import Product
 from shop.tests.factories import (
     BrandFactory,

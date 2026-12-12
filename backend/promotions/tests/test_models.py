@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
+
 from order.models import Order
 from promotions.models import Coupon, CouponRedemption, FlashSale
 from promotions.tests.factories import _coupon_fields

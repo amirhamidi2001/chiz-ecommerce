@@ -2,6 +2,7 @@ import pytest
 from django.core.cache import cache
 from django.test import RequestFactory
 from rest_framework.test import APIClient
+
 from shop.tests.factories import (
     BrandFactory,
     CategoryFactory,

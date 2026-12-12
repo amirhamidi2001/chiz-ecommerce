@@ -1,9 +1,10 @@
 from decimal import Decimal
 
-from dashboard.models import IranProvince
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+
+from dashboard.models import IranProvince
 from order.models import Order
 from order.tests.factories import make_user
 from shipping.models import Shipment, ShippingCarrier, ShippingRate

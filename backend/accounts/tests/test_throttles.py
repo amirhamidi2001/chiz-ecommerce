@@ -18,8 +18,9 @@ throttle's cache entries eventually expiring would.
 """
 
 import pytest
-from accounts.throttles import PhoneOTPRequestThrottle
 from django.core.cache import cache
+
+from accounts.throttles import PhoneOTPRequestThrottle
 
 
 class FakeRequest:
@@ -67,6 +68,50 @@ class TestPhoneOTPRequestThrottleRateParsing:
         throttle = PhoneOTPRequestThrottle()
         assert throttle.num_requests == 3
         assert throttle.duration == 600
+
+
+class TestPhoneOTPRequestThrottleKeyIsTheNumberNotTheSpelling:
+    """
+    OTPRequestSerializer accepts several spellings of one mobile number and the
+    OTP service treats them as one phone, so they must share one throttle
+    bucket (otherwise rewriting the number resets the allowance).
+    """
+
+    SPELLINGS = [
+        "09121234567",
+        "+989121234567",
+        "00989121234567",
+        "9121234567",
+        " 09121234567",
+        "09121234567  ",
+        "09121234567\n",
+        9121234567,
+    ]
+
+    def key(self, phone):
+        return PhoneOTPRequestThrottle().get_cache_key(
+            FakeRequest({"phone_number": phone}), None
+        )
+
+    def test_every_equivalent_spelling_maps_to_the_same_cache_key(self):
+        assert len({self.key(s) for s in self.SPELLINGS}) == 1
+
+    def test_the_allowance_is_shared_across_spellings(self):
+        results = [
+            PhoneOTPRequestThrottle().allow_request(
+                FakeRequest({"phone_number": s}), None
+            )
+            for s in self.SPELLINGS
+        ]
+        assert results == [True, True, True] + [False] * (len(self.SPELLINGS) - 3)
+
+    def test_different_numbers_still_get_different_keys(self):
+        assert self.key("09121234567") != self.key("09121234568")
+
+    def test_an_unparseable_value_does_not_raise(self):
+        assert self.key("not a number")  # keyed on its trimmed text, no crash
+        assert self.key(["09121234567"])
+        assert self.key({"a": 1})
 
 
 class TestPhoneOTPRequestThrottleAllowRequest:

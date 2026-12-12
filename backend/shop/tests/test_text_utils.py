@@ -18,6 +18,7 @@ import unicodedata
 
 import pytest
 from django.utils.text import slugify
+
 from shop.text_utils import LOANWORD_GLOSSARY, normalize_persian_text, persian_slugify
 
 ARABIC_KAF = "ك"  # U+0643

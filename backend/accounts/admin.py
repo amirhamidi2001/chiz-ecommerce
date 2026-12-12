@@ -1,10 +1,11 @@
-from core.admin_mixins import ContentValidatedImageAdminMixin
-from core.validators import AVATAR_MAX_MB
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
+
+from core.admin_mixins import ContentValidatedImageAdminMixin
+from core.validators import AVATAR_MAX_MB
 
 from .models import OTPCode, Profile, User
 

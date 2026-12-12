@@ -1,6 +1,10 @@
 from unittest.mock import MagicMock
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from rest_framework.test import APIRequestFactory
+
 from blog.models import PostProductTag
 from blog.serializers import (
     CategorySerializer,
@@ -17,9 +21,6 @@ from blog.tests.conftest import (
     ReplyFactory,
 )
 from blog.views import PostDetailView
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
-from rest_framework.test import APIRequestFactory
 from shop.tests.factories import ProductFactory, ProductVariantFactory
 
 request_factory = APIRequestFactory()

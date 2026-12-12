@@ -1,9 +1,10 @@
 """FrontendDomainSitemapMixin: sitemap URLs must describe the SPA, not the Django host."""
 
 import pytest
-from core.sitemaps import FrontendDomainSitemapMixin, frontend_slug
 from django.contrib.sitemaps import Sitemap
 from django.core.exceptions import ImproperlyConfigured
+
+from core.sitemaps import FrontendDomainSitemapMixin, frontend_slug
 
 
 class FakeSite:

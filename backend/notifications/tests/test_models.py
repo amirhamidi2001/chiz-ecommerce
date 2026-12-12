@@ -3,6 +3,7 @@ import re
 
 import pytest
 from django.db import IntegrityError, transaction
+
 from notifications.models import NotificationLog, NotificationTemplate
 from shop.tests.factories import UserFactory
 

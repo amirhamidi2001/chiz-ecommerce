@@ -5,8 +5,9 @@ historical order.payment_method strings.
 """
 
 import pytest
-from payments.models import PaymentTransaction
 from rest_framework import status
+
+from payments.models import PaymentTransaction
 
 URL = "/api/dashboard/customer/payment-history/"
 

@@ -1,5 +1,6 @@
-from core.sitemaps import FrontendDomainSitemapMixin, frontend_slug
 from django.contrib.sitemaps import Sitemap
+
+from core.sitemaps import FrontendDomainSitemapMixin, frontend_slug
 
 from .models import Post
 

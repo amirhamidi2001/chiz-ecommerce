@@ -11,17 +11,18 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
-from accounts.models import UserType
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import transaction
 from django.utils import translation
 from django.utils.translation import trans_real
+from rest_framework.test import APITestCase
+
+from accounts.models import UserType
 from notifications.models import NotificationLog
 from order.models import Order
 from order.signals import order_status_changed, suppress_status_notification
-from rest_framework.test import APITestCase
 
 User = get_user_model()
 

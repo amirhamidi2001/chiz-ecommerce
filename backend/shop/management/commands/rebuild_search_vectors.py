@@ -1,4 +1,5 @@
 from django.core.management.base import BaseCommand
+
 from shop.models import Product
 from shop.search import refresh_product_search_vectors
 

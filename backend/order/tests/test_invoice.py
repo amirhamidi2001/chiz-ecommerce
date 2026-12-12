@@ -6,11 +6,12 @@ import io
 import re
 from decimal import Decimal
 
+from pypdf import PdfReader
+from rest_framework.test import APITestCase
+
 from accounts.models import UserType
 from order.models import Order, OrderItem
 from order.services.invoice import generate_invoice_pdf
-from pypdf import PdfReader
-from rest_framework.test import APITestCase
 
 from .factories import make_user, make_variant
 

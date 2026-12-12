@@ -18,6 +18,7 @@ import datetime
 
 import pytest
 from django.test import RequestFactory
+
 from shop.admin import NearExpiryFilter
 from shop.models import ProductVariant
 from shop.tests.factories import ProductVariantFactory

@@ -133,8 +133,9 @@ import math
 from decimal import Decimal, InvalidOperation
 
 import requests
-from core.money import RIAL_PER_TOMAN, to_whole_toman_rial
 from django.conf import settings
+
+from core.money import RIAL_PER_TOMAN, to_whole_toman_rial
 
 # Safe top-level import — same reasoning as shipping/providers/snapbox.py's
 # identical import (shipping/models.py imports nothing from this package,

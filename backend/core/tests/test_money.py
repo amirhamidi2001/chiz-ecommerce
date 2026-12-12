@@ -12,6 +12,12 @@ import random
 from decimal import Decimal
 
 import pytest
+from django.apps import apps
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.template import Context, Template
+from django.test import SimpleTestCase
+
 from core.fields import RialField
 from core.money import (
     MAX_RIAL_AMOUNT,
@@ -23,11 +29,6 @@ from core.money import (
     validate_max_rial,
     validate_whole_toman,
 )
-from django.apps import apps
-from django.core.exceptions import ValidationError
-from django.db import models
-from django.template import Context, Template
-from django.test import SimpleTestCase
 from order.services.pricing import PricingError, PricingService, calculate_order_totals
 
 GOLDEN_ROUNDING = [

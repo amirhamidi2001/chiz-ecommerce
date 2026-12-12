@@ -1,6 +1,7 @@
-from core.jalali import JalaliAdminMixin, jalali_column
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
+
+from core.jalali import JalaliAdminMixin, jalali_column
 
 from .models import Coupon, CouponRedemption, FlashSale
 

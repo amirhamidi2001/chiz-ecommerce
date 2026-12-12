@@ -9,6 +9,7 @@ safe, script-free HTML. A production implementation needs a fuller suite (see th
 from html.parser import HTMLParser
 
 import pytest
+
 from shop.models import Product
 from shop.social_preview import truncate_at_word
 from shop.tests.factories import (

@@ -27,6 +27,7 @@ from unittest.mock import patch
 import pytest
 from django.urls import reverse
 from django_redis import get_redis_connection
+
 from shop.models import StockMovement
 from shop.tests.factories import (
     ProductFactory,
@@ -135,6 +136,7 @@ class TestFlashSaleCacheInvalidation:
         from decimal import Decimal
 
         from django.utils import timezone
+
         from promotions.models import FlashSale
 
         now = timezone.now()

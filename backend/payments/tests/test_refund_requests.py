@@ -1,13 +1,14 @@
 from decimal import Decimal
 
-from accounts.models import UserType
 from django.contrib.admin import helpers
 from django.test import Client
 from django.utils import timezone
-from order.models import Order
-from payments.models import RefundRequest
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from accounts.models import UserType
+from order.models import Order
+from payments.models import RefundRequest
 
 from .test_views import make_order, make_user
 

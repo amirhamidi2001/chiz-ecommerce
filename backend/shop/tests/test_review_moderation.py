@@ -10,8 +10,9 @@ import pytest
 from django.contrib.admin.sites import AdminSite
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
-from order.models import Order, OrderItem
 from rest_framework import status
+
+from order.models import Order, OrderItem
 from shop.admin import ReviewAdmin
 from shop.models import Review
 from shop.services import refresh_product_review_stats

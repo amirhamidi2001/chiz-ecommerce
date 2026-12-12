@@ -19,8 +19,9 @@ backfill.
 import importlib
 
 import pytest
-from accounts.models import Profile, User
 from django.apps import apps
+
+from accounts.models import Profile, User
 
 migration_module = importlib.import_module(
     "accounts.migrations.0004_backfill_user_phone_from_profile"

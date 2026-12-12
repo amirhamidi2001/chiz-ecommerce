@@ -1,8 +1,9 @@
+from django.utils.translation import gettext as _
+from rest_framework import serializers
+
 from core.images import image_variant_url
 from core.serializers import RialSerializerField
 from core.validators import REVIEW_PHOTO_MAX_MB, validate_uploaded_image
-from django.utils.translation import gettext as _
-from rest_framework import serializers
 
 from .models import (
     Brand,

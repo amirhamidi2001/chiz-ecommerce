@@ -45,8 +45,9 @@ the exact same class of bug Task 6.2.1.5 fixed for duplicate callbacks
 first wins, and the other sees status != PENDING and applies nothing.
 """
 
-from core.money import rial_to_toman
 from django.db import transaction
+
+from core.money import rial_to_toman
 from notifications.models import NotificationTemplate
 from notifications.services import notify
 from order.models import Order

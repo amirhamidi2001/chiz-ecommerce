@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+
 from promotions.models import FlashSale
 from promotions.serializers import PRODUCT_PREVIEW_LIMIT
 from shop.models import Product

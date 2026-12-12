@@ -4,13 +4,14 @@ import io
 import os
 
 import pytest
-from core.validators import validate_uploaded_image
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from PIL import Image, ImageFile
 from rest_framework import status
 from rest_framework.test import APIRequestFactory
+
+from core.validators import validate_uploaded_image
 from shop.models import Review, ReviewImage
 from shop.serializers import ReviewSerializer
 from shop.tests.factories import ProductFactory, ReviewFactory

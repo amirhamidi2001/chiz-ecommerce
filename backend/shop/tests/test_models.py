@@ -9,6 +9,7 @@ from django.db import IntegrityError, transaction
 from django.test import override_settings
 from django.utils import timezone
 from django.utils.text import slugify
+
 from promotions.models import FlashSale
 from shop.models import (
     Brand,

@@ -1,6 +1,7 @@
-from core.images import image_variant_url
 from django.utils.translation import gettext as _
 from rest_framework import serializers
+
+from core.images import image_variant_url
 
 from .models import Category, Comment, Post, PostProductTag, Tag
 

@@ -12,9 +12,12 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock
 
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APITestCase
+
 from cart.models import Cart
 from core.money import percent_of
-from django.utils import timezone
 from order.models import Order
 from payments.models import PaymentTransaction
 from payments.services import finalize_transaction_failure, finalize_transaction_success
@@ -26,8 +29,6 @@ from promotions.tests.factories import (
     make_saved_coupon,
 )
 from promotions.tests.factories import make_variant as make_catalog_variant
-from rest_framework import status
-from rest_framework.test import APITestCase
 from shop.models import ProductVariant, StockMovement
 
 from .factories import (

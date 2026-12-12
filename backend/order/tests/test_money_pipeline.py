@@ -17,16 +17,17 @@ import io
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from django.test import override_settings
+from pypdf import PdfReader
+from rest_framework import status
+from rest_framework.test import APITestCase
+
 from cart.models import Cart
 from core.money import percent_of, rial_to_toman
-from django.test import override_settings
 from order.models import Order
 from payments.models import PaymentTransaction
 from promotions.models import Coupon
 from promotions.tests.factories import make_saved_coupon
-from pypdf import PdfReader
-from rest_framework import status
-from rest_framework.test import APITestCase
 
 from .factories import (
     make_product,

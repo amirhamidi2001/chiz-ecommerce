@@ -14,61 +14,30 @@ via APIClient.
 
 import responses
 from django.contrib.auth import get_user_model
-from order.models import Order, OrderItem
-from order.tests.factories import (
-    make_cart_with_items,
-    make_product,
-    make_shipping_rate,
-    make_variant,
-)
-from payments.gateways.idpay import IDPayGateway
-from payments.models import PaymentGatewayConfig, PaymentTransaction
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from order.models import Order, OrderItem
+from order.tests.factories import make_cart_with_items, make_product, make_variant
+from payments.gateways.idpay import IDPayGateway
+from payments.models import PaymentGatewayConfig, PaymentTransaction
 from shop.models import StockMovement
 
-User = get_user_model()
+from .checkout_helpers import (
+    INITIATE_URL,
+    ORDERS_URL,
+    SHIPPING,
+    SUBTOTAL,
+    TAX,
+    TOTAL,
+    checkout_payload,
+)
 
-ORDERS_URL = "/api/orders/"
-INITIATE_URL = "/api/payments/initiate/"
+User = get_user_model()
 
 
 def callback_url(gateway="idpay"):
     return f"/api/payments/callback/{gateway}/"
-
-
-VALID_CHECKOUT_PAYLOAD = {
-    "first_name": "Jane",
-    "last_name": "Smith",
-    "email": "jane@example.com",
-    "phone": "555-1234",
-    "address": "42 Elm Street",
-    "apartment": "Apt 3B",
-    "city": "Portland",
-    "state": "tehran",
-    "zip": "1234567890",
-    "country": "IR",
-    "billing_same": True,
-    "payment_method": "credit_card",
-    "card_last_four": "4242",
-    "notes": "",
-}
-
-
-def _checkout_payload(**overrides):
-    """
-    Task 7.1.1.4 made shipping_carrier_id/shipping_rate_id required on
-    OrderCreateSerializer — resolve a default rate matching this file's
-    VALID_CHECKOUT_PAYLOAD "tehran" state and merge the ids in.
-    """
-    rate = make_shipping_rate(province="tehran")
-    payload = {
-        **VALID_CHECKOUT_PAYLOAD,
-        "shipping_carrier_id": rate.carrier_id,
-        "shipping_rate_id": rate.id,
-    }
-    payload.update(overrides)
-    return payload
 
 
 def idpay_success_response(idpay_id="d2e353189823079e1e4181772cff5292"):
@@ -79,7 +48,7 @@ def idpay_verify_success_response(track_id=27384837):
     return {
         "status": 100,
         "track_id": track_id,
-        "amount": 6499,
+        "amount": TOTAL,
         "card_no": "610433******9414",
     }
 
@@ -104,10 +73,19 @@ class IDPayCheckoutIntegrationTests(APITestCase):
         )
 
     def _checkout(self):
-        response = self.client.post(ORDERS_URL, _checkout_payload(), format="json")
+        response = self.client.post(ORDERS_URL, checkout_payload(), format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data["status"], Order.Status.PENDING)
-        return Order.objects.get(pk=response.data["id"])
+        order = Order.objects.get(pk=response.data["id"])
+        # Hard-coded integer-Rial expectations (Epic 14, ADR 0001), derived by
+        # hand from the fixture (2 x 500,000 + shipping + 10% tax) rather than
+        # recomputed with the production formula.
+        self.assertEqual(order.subtotal, SUBTOTAL)
+        self.assertEqual(order.shipping_cost, SHIPPING)
+        self.assertEqual(order.tax, TAX)
+        self.assertEqual(order.discount, 0)
+        self.assertEqual(order.total, TOTAL)
+        return order
 
     def _initiate(self, order):
         return self.client.post(INITIATE_URL, {"order_id": order.id}, format="json")

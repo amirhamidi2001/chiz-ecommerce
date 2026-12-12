@@ -1,6 +1,7 @@
 import pytest
-from accounts.tokens import password_reset_token
 from django.contrib.auth import get_user_model
+
+from accounts.tokens import password_reset_token
 
 User = get_user_model()
 

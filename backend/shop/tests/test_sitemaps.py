@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 from xml.etree import ElementTree as ET
 
 import pytest
+
 from blog.tests.conftest import DraftPostFactory, PostFactory
 from core.tests.sitemap_helpers import BACKEND_HOST, parse_locs, render_sitemaps
 from shop.models import Brand, Category, Product

@@ -3,8 +3,9 @@
 import importlib
 
 import pytest
-from blog.models import Category, Post
 from django.apps import apps
+
+from blog.models import Category, Post
 
 migration = importlib.import_module("blog.migrations.0002_regenerate_persian_slugs")
 

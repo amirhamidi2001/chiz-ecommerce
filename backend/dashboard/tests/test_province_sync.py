@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 import pytest
+
 from dashboard.models import IranProvince
 
 # backend/dashboard/tests/test_province_sync.py -> repo root -> frontend/...

@@ -7,9 +7,12 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
-from cart.models import Cart
 from django.core.cache import cache
 from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from cart.models import Cart
 from order.tests.factories import make_cart_with_items, make_user, make_variant
 from promotions.models import Coupon
 from promotions.services import validate_coupon
@@ -19,8 +22,6 @@ from promotions.tests.factories import (
     make_saved_coupon,
 )
 from promotions.tests.factories import make_variant as make_catalog_variant
-from rest_framework import status
-from rest_framework.test import APITestCase
 
 CART_URL = "/api/cart/"
 APPLY_URL = "/api/cart/apply-coupon/"

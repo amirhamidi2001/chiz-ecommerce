@@ -5,6 +5,7 @@ from itertools import count
 
 import pytest
 from django.urls import reverse
+
 from order.models import Order, OrderItem
 from shop.recommendations import (
     get_category_affinity_recommendations,

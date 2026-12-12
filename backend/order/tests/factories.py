@@ -1,7 +1,8 @@
 from decimal import Decimal
 
-from cart.models import Cart, CartItem
 from django.contrib.auth import get_user_model
+
+from cart.models import Cart, CartItem
 from shipping.models import ShippingCarrier, ShippingRate
 from shop.models import Category, Color, Product, ProductVariant
 

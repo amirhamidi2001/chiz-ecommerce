@@ -11,9 +11,10 @@
 
 from decimal import Decimal
 
-import core.fields
 import django.core.validators
 from django.db import migrations, models
+
+import core.fields
 
 
 class Migration(migrations.Migration):

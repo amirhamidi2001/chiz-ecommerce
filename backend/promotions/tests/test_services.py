@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase
 from django.utils import timezone
+
 from promotions.models import Coupon
 from promotions.services import CouponLine, CouponValidationResult, validate_coupon
 
@@ -24,7 +25,7 @@ SUBTOTAL = 1_000_000
 class ValidateCouponTestBase(TestCase):
     def setUp(self):
         self.user = make_user()
-        # Default cart: one item, subtotal SUBTOTAL (100.00).
+        # Default cart: one item, subtotal SUBTOTAL (1,000,000 Rial).
         self.cart = make_priced_cart(self.user, SUBTOTAL)
 
     def cart_of(self, amount):
@@ -180,10 +181,10 @@ class RestrictedCouponTests(TestCase):
     """
     Category / product restrictions (Task 9.1.1.7).
 
-    Shared cart (total 130.00):
-        serum     (Skincare)  20.00 x 1 = 20.00
-        cleanser  (Skincare)  30.00 x 2 = 60.00   -> Skincare subtotal 80.00
-        lipstick  (Makeup)    50.00 x 1 = 50.00
+    Shared cart (total 1,300,000 Rial):
+        serum     (Skincare)  200,000 x 1 = 200,000
+        cleanser  (Skincare)  300,000 x 2 = 600,000   -> Skincare subtotal 800,000
+        lipstick  (Makeup)    500,000 x 1 = 500,000
     """
 
     def setUp(self):
@@ -213,7 +214,7 @@ class RestrictedCouponTests(TestCase):
         self.percent_coupon()
         result = self.validate()
         self.assertTrue(result.valid)
-        self.assertEqual(result.discount_amount, 260_000)  # 20% of 130.00
+        self.assertEqual(result.discount_amount, 260_000)  # 20% of 1,300,000
 
     # 2. Category restriction: only matching items count (mixed cart).
     def test_category_restricted_coupon_discounts_only_matching_items(self):
@@ -223,7 +224,7 @@ class RestrictedCouponTests(TestCase):
         result = self.validate()
 
         self.assertTrue(result.valid)
-        # 20% of the Skincare items (20 + 60 = 80.00), NOT of 130.00.
+        # 20% of the Skincare items (200,000 + 600,000 = 800,000), NOT of 1,300,000.
         self.assertEqual(result.discount_amount, 160_000)
 
     # 3. Category the cart has nothing in.
@@ -248,7 +249,7 @@ class RestrictedCouponTests(TestCase):
         result = self.validate()
 
         self.assertTrue(result.valid)
-        self.assertEqual(result.discount_amount, 100_000)  # 20% of 50.00
+        self.assertEqual(result.discount_amount, 100_000)  # 20% of 500,000
 
     def test_product_restriction_with_product_not_in_cart_is_rejected(self):
         other = make_variant(990_000, self.haircare, name="Shampoo")
@@ -265,13 +266,13 @@ class RestrictedCouponTests(TestCase):
     # 5. Both restrictions: an item matching EITHER is eligible.
     def test_category_and_product_restrictions_are_a_union(self):
         coupon = self.percent_coupon()
-        coupon.categories.add(self.skincare)  # serum + cleanser = 80.00
-        coupon.products.add(self.lipstick.product)  # + 50.00 (via product)
+        coupon.categories.add(self.skincare)  # serum + cleanser = 800,000
+        coupon.products.add(self.lipstick.product)  # + 500,000 (via product)
 
         result = self.validate()
 
         self.assertTrue(result.valid)
-        self.assertEqual(result.discount_amount, 260_000)  # 20% of 130.00
+        self.assertEqual(result.discount_amount, 260_000)  # 20% of 1,300,000
 
     def test_item_matching_both_restrictions_is_counted_once(self):
         coupon = self.percent_coupon()
@@ -280,7 +281,7 @@ class RestrictedCouponTests(TestCase):
 
         result = self.validate()
 
-        # Skincare only (80.00); the serum is not double-counted.
+        # Skincare only (800,000); the serum is not double-counted.
         self.assertEqual(result.discount_amount, 160_000)
 
     # ── Amount rules apply to the ELIGIBLE portion ───────────────────────────
@@ -288,7 +289,7 @@ class RestrictedCouponTests(TestCase):
         coupon = make_saved_coupon(
             discount_type=Coupon.DiscountType.FIXED, fixed_amount=1_000_000
         )
-        coupon.categories.add(self.skincare)  # eligible 80.00 of a 130.00 cart
+        coupon.categories.add(self.skincare)  # eligible 800,000 of a 1,300,000 cart
 
         result = self.validate()
 
@@ -296,7 +297,7 @@ class RestrictedCouponTests(TestCase):
         self.assertEqual(result.discount_amount, 800_000)
 
     def test_min_order_amount_is_checked_against_the_eligible_subtotal(self):
-        # Whole cart (130.00) clears the 100.00 minimum; Skincare (80.00) doesn't.
+        # Whole cart (1,300,000) clears the 1,000,000 minimum; Skincare (800,000) doesn't.
         coupon = self.percent_coupon(min_order_amount=1_000_000)
         coupon.categories.add(self.skincare)
 
@@ -366,7 +367,7 @@ class RestrictedCouponTests(TestCase):
 
         result = self.validate(lines=lines)
 
-        self.assertEqual(result.discount_amount, 80_000)  # 20% of 40.00
+        self.assertEqual(result.discount_amount, 80_000)  # 20% of 400,000
 
     def test_explicit_lines_are_filtered_by_the_restrictions_too(self):
         coupon = self.percent_coupon()

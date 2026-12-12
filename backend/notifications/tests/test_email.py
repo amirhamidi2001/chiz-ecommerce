@@ -21,6 +21,7 @@ import pytest
 from django.conf import settings as django_settings
 from django.core import mail
 from django.utils import translation
+
 from notifications.email import (
     render_email_html,
     send_notification_email,

@@ -1,9 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from cart.models import Cart, CartItem
-from cart.services import merge_session_cart_into_user_cart
-from cart.views import get_or_create_cart
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
@@ -13,6 +10,10 @@ from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
+
+from cart.models import Cart, CartItem
+from cart.services import merge_session_cart_into_user_cart
+from cart.views import get_or_create_cart
 from shop.models import Category, Color, Product, ProductVariant
 
 User = get_user_model()

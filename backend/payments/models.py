@@ -1,7 +1,8 @@
-from core.fields import RialField, whole_toman_constraint
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+
+from core.fields import RialField, whole_toman_constraint
 
 
 class PaymentTransaction(models.Model):

@@ -1,7 +1,8 @@
 """Template filters for server-rendered money (PDF invoice, emails). ADR 0001 §6."""
 
-from core.money import RIAL_PER_TOMAN
 from django import template
+
+from core.money import RIAL_PER_TOMAN
 
 register = template.Library()
 

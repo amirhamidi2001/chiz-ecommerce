@@ -10,6 +10,7 @@ import pytest
 from django.contrib import admin
 from django.test import RequestFactory
 from django.utils import timezone
+
 from notifications.admin import NotificationLogAdmin, RecentFailuresFilter
 from notifications.models import NotificationLog
 

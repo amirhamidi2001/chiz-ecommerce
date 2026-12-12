@@ -2,6 +2,9 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.contrib.auth.hashers import check_password, make_password
+from django.utils import timezone
+
 from accounts.models import OTPCode
 from accounts.services.otp import (
     OTPCooldownError,
@@ -13,8 +16,6 @@ from accounts.services.otp import (
     generate_otp,
     verify_otp,
 )
-from django.contrib.auth.hashers import check_password, make_password
-from django.utils import timezone
 
 
 @pytest.mark.django_db

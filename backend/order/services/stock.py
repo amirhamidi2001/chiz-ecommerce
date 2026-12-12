@@ -11,6 +11,7 @@ place to fix if a bug is ever found in it.
 """
 
 from django.db import transaction
+
 from shop.models import ProductVariant, StockMovement
 
 

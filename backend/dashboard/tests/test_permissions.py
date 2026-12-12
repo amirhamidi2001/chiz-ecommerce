@@ -29,9 +29,10 @@ alongside that view's own test file at that point.
 """
 
 import pytest
-from dashboard.permissions import IsAdminOrSuperuser, IsOwnerOrAdmin
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory, force_authenticate
+
+from dashboard.permissions import IsAdminOrSuperuser, IsOwnerOrAdmin
 
 
 class _FakeRequest:

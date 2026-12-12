@@ -15,8 +15,6 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
-from blog.sitemaps import BlogSitemap
-from core.views import HealthCheckView
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -27,6 +25,9 @@ from drf_spectacular.views import (
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
+
+from blog.sitemaps import BlogSitemap
+from core.views import HealthCheckView
 from shop.sitemaps import BrandSitemap, CategorySitemap, ProductSitemap
 from shop.social_preview import share_product_preview  # PoC (Task 15.1.2.3 spike)
 

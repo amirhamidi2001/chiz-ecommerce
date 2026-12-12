@@ -19,6 +19,7 @@ import importlib
 
 import pytest
 from django.apps import apps
+
 from shop.models import ProductVariant
 from shop.tests.factories import (
     ColorFactory,
@@ -225,6 +226,7 @@ import re  # noqa: E402
 from django.contrib.postgres.search import SearchQuery  # noqa: E402
 from django.db import connection  # noqa: E402
 from django.db.migrations.loader import MigrationLoader  # noqa: E402
+
 from shop.models import Product  # noqa: E402
 from shop.tests.factories import BrandFactory, CategoryFactory  # noqa: E402
 

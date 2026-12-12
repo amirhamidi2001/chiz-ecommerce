@@ -15,10 +15,11 @@ import random
 import re
 from datetime import timedelta
 
-from blog.models import Category, Comment, Post
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+
+from blog.models import Category, Comment, Post
 
 User = get_user_model()
 

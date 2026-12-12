@@ -38,6 +38,7 @@ from django.db import transaction
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import Signal, receiver
 from django.utils import translation
+
 from notifications.models import NotificationTemplate
 from notifications.services import notify
 

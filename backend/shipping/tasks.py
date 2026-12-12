@@ -61,6 +61,7 @@ SHIPMENT_STATUSES_TO_NOTIFY = frozenset({"out_for_delivery", "delivered", "faile
 @shared_task
 def poll_shipment_tracking():
     from django.utils import timezone
+
     from order.signals import suppress_status_notification
 
     from .models import Shipment
@@ -126,6 +127,7 @@ def _notify_customer_of_shipment_update(shipment):
     from django.conf import settings
     from django.db import transaction
     from django.utils import translation
+
     from notifications.models import NotificationTemplate
     from notifications.services import notify
 

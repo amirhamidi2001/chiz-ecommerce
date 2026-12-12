@@ -1,14 +1,15 @@
 from datetime import timedelta
 
+from django.contrib import admin
+from django.db.models import F
+from django.utils import timezone
+
 from core.admin_mixins import ContentValidatedImageAdminMixin
 from core.validators import (
     BRAND_LOGO_MAX_MB,
     CATEGORY_IMAGE_MAX_MB,
     PRODUCT_IMAGE_MAX_MB,
 )
-from django.contrib import admin
-from django.db.models import F
-from django.utils import timezone
 
 from .models import (
     Brand,

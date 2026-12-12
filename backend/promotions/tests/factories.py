@@ -2,9 +2,10 @@ import itertools
 from datetime import timedelta
 from decimal import Decimal
 
-from cart.models import Cart, CartItem
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+
+from cart.models import Cart, CartItem
 from order.models import Order
 from promotions.models import Coupon, CouponRedemption
 from shop.models import Category, Product, ProductVariant

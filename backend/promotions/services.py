@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 
-from core.money import percent_of, rial_to_toman
 from django.utils import timezone
 from django.utils.translation import gettext as _
+
+from core.money import percent_of, rial_to_toman
 
 from .models import Coupon, CouponRedemption
 
@@ -70,7 +71,9 @@ def validate_coupon(
     - Coupon redemption is authenticated-only (decision recorded on
       CouponRedemption, Task 9.1.1.3): uses_per_user has no meaning for an
       anonymous user, so guests are rejected here rather than given a
-      limit that is trivially bypassable.
+      limit that is trivially bypassable. This is the FIRST check, so a
+      guest's answer never depends on whether the code exists or what state
+      it is in (see the comment at the check).
     - Fixed-amount discounts are capped at the eligible subtotal so a
       coupon can never discount more than the items it applies to.
     - This is a read-only pre-check and is NOT sufficient on its own to
@@ -80,6 +83,17 @@ def validate_coupon(
       row (select_for_update) and re-runs this validation inside the same
       transaction.
     """
+    # Authentication is checked FIRST, before the code is even looked up. The
+    # cart endpoint is AllowAny (so guests get this message instead of a bare
+    # 401), which makes this function reachable by anonymous callers: if it
+    # first said "invalid" / "expired" / "usage limit reached" and only then
+    # "log in", a guest could tell live codes from dead ones, and learn each
+    # one's state, without an account. Every code gets the same answer.
+    if user is None or not user.is_authenticated:
+        return CouponValidationResult(
+            valid=False, error=_("Please log in to use a coupon code.")
+        )
+
     try:
         coupon = Coupon.objects.get(code=code.upper().strip())
     except Coupon.DoesNotExist:
@@ -106,11 +120,6 @@ def validate_coupon(
             return CouponValidationResult(
                 valid=False, error=_("This coupon has reached its usage limit.")
             )
-
-    if user is None or not user.is_authenticated:
-        return CouponValidationResult(
-            valid=False, error=_("Please log in to use a coupon code.")
-        )
 
     user_redemptions = CouponRedemption.objects.filter(
         coupon=coupon, user=user, order__isnull=False

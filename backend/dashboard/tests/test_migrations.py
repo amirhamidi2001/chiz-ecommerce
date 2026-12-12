@@ -14,8 +14,9 @@ database and model classes.
 import importlib
 
 import pytest
-from dashboard.models import Address
 from django.apps import apps
+
+from dashboard.models import Address
 
 migration_module = importlib.import_module(
     "dashboard.migrations.0003_clear_invalid_province_and_postal_code_data"

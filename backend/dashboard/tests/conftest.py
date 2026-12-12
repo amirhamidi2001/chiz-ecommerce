@@ -1,10 +1,11 @@
 from decimal import Decimal
 
 import pytest
-from accounts.models import UserType
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
+
+from accounts.models import UserType
 
 User = get_user_model()
 

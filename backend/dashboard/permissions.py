@@ -1,5 +1,6 @@
-from accounts.models import UserType
 from rest_framework.permissions import BasePermission
+
+from accounts.models import UserType
 
 
 class IsAdminOrSuperuser(BasePermission):

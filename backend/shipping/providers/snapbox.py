@@ -101,8 +101,9 @@ import math
 from decimal import Decimal, InvalidOperation
 
 import requests
-from core.money import to_whole_toman_rial
 from django.conf import settings
+
+from core.money import to_whole_toman_rial
 
 # Shipment lives in shipping/models.py, which imports nothing from
 # shipping/providers (and nothing in this package is imported eagerly by

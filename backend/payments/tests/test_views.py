@@ -1,14 +1,15 @@
 from decimal import Decimal
 from unittest.mock import call, patch
 
-from cart.models import Cart, CartItem
 from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from cart.models import Cart, CartItem
 from order.models import Order, OrderItem
 from order.tests.factories import make_variant
 from payments.gateways.base import PaymentRequestResult, PaymentVerifyResult
 from payments.models import PaymentGatewayConfig, PaymentTransaction
-from rest_framework import status
-from rest_framework.test import APITestCase
 from shop.models import StockMovement
 
 User = get_user_model()

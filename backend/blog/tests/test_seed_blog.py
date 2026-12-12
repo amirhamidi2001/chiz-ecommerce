@@ -4,9 +4,10 @@ import re
 from io import StringIO
 
 import pytest
-from blog.models import Category, Comment, Post
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+
+from blog.models import Category, Comment, Post
 
 VALID = re.compile(r"^[a-z0-9_]+(-[a-z0-9_]+)*$")
 

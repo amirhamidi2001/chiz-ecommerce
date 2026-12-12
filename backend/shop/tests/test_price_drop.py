@@ -20,9 +20,10 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
-from dashboard.models import Wishlist
 from django.apps import apps
 from django.db import transaction
+
+from dashboard.models import Wishlist
 from notifications.models import NotificationLog
 from shop.models import ProductPriceSnapshot
 from shop.social_preview import frontend_product_url

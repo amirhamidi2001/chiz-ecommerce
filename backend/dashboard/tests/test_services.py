@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 import pytest
+
 from accounts.models import UserType
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -152,8 +153,9 @@ class TestGetUserStats:
             assert key in stats
 
     def test_total_counts_created_users(self, make_user):
-        from dashboard.services import get_user_stats
         from django.contrib.auth import get_user_model
+
+        from dashboard.services import get_user_stats
 
         User = get_user_model()
         before = User.objects.count()

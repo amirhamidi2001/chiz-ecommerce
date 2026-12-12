@@ -7,8 +7,9 @@ from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from promotions.models import FlashSale
 from rest_framework import serializers
+
+from promotions.models import FlashSale
 from shop.models import ProductGender
 from shop.serializers import (
     BrandSerializer,

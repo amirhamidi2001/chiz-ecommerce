@@ -183,9 +183,10 @@ class TestAddressViewSet:
         assert res.status_code == status.HTTP_204_NO_CONTENT
 
     def test_cannot_delete_another_users_address(self, make_user):
-        from dashboard.models import Address
         from rest_framework.test import APIClient
         from rest_framework_simplejwt.tokens import RefreshToken
+
+        from dashboard.models import Address
 
         user_a = make_user(email="ua@example.com")
         user_b = make_user(email="ub@example.com")
@@ -1687,6 +1688,7 @@ class TestAdminReviewStoreResponse:
         from datetime import timedelta
 
         from django.utils import timezone
+
         from shop.models import Review
 
         review = make_review(is_approved=True)
@@ -1712,6 +1714,7 @@ class TestAdminReviewStoreResponse:
         from datetime import timedelta
 
         from django.utils import timezone
+
         from shop.models import Review
 
         review = make_review(is_approved=True)
@@ -3157,6 +3160,7 @@ class TestBulkImportPerRowErrors:
         from unittest.mock import patch
 
         from django.db import connection
+
         from shop.models import Product, ProductVariant
 
         real_save = ProductVariant.save
@@ -3567,8 +3571,9 @@ class TestSpreadsheetValidatorUnit:
     def test_a_png_renamed_csv_is_rejected_whatever_its_content_type_header_says(self):
         png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 64
         upload = SimpleUploadedFile("photo.csv", png, content_type="text/csv")
-        from core.validators import validate_uploaded_spreadsheet
         from django.core.exceptions import ValidationError
+
+        from core.validators import validate_uploaded_spreadsheet
 
         with pytest.raises(ValidationError):
             validate_uploaded_spreadsheet(upload)
@@ -3811,8 +3816,9 @@ class TestImportTemplate:
         assert len(records[1]) == len(IMPORT_COLUMN_NAMES)
 
     def test_xlsx_template_has_products_and_instructions_sheets(self, admin_client):
-        from dashboard.product_import import IMPORT_COLUMN_NAMES, REQUIRED_COLUMN_NAMES
         from openpyxl import load_workbook
+
+        from dashboard.product_import import IMPORT_COLUMN_NAMES, REQUIRED_COLUMN_NAMES
 
         resp = admin_client.get(TEMPLATE_URL, {"file_type": "xlsx"})
 

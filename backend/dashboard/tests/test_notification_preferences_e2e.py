@@ -18,8 +18,9 @@ project's convention for async side effects) and the SMS provider is a MagicMock
 from unittest.mock import MagicMock, patch
 
 import pytest
-from dashboard.models import Wishlist
 from django.core import mail
+
+from dashboard.models import Wishlist
 from notifications.models import NotificationLog, NotificationTemplate
 from notifications.tasks import send_notification_email_task
 from shop.models import StockAlertSubscription, StockMovement

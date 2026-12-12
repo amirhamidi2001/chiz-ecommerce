@@ -11,13 +11,14 @@ import io
 from unittest import mock
 
 import pytest
-from accounts.models import Profile
-from blog.models import Post
-from core import images as core_images
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory
 from django.views.static import serve
 from PIL import Image
+
+from accounts.models import Profile
+from blog.models import Post
+from core import images as core_images
 from shop.models import ProductImage, ReviewImage
 from shop.tests.factories import (
     BrandFactory,

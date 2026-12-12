@@ -86,9 +86,10 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from core.validators import MAX_IMPORT_FILE_SIZE_MB
 from django.core.exceptions import ValidationError
 from django.db import transaction
+
+from core.validators import MAX_IMPORT_FILE_SIZE_MB
 from shop.models import (
     Brand,
     Category,

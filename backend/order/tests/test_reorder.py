@@ -4,12 +4,13 @@ POST /api/orders/<id>/reorder/ — put a past order's items back in the cart.
 
 from datetime import timedelta
 
-from cart.models import Cart, CartItem
 from django.urls import reverse
 from django.utils import timezone
-from order.models import Order, OrderItem
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from cart.models import Cart, CartItem
+from order.models import Order, OrderItem
 
 from .factories import make_user, make_variant
 

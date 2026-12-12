@@ -1,19 +1,11 @@
 import logging
 
-from cart.services import merge_session_cart_into_user_cart
-from dashboard.services import merge_session_wishlist_into_user_wishlist
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.utils import translation
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from django.utils.translation import gettext as _
-from notifications.email import (
-    DEFAULT_RECIPIENT_NAME,
-    EMAIL_LANGUAGE,
-    send_notification_email_task,
-)
-from notifications.models import NotificationTemplate
 from rest_framework import generics, status
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -23,6 +15,15 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
+
+from cart.services import merge_session_cart_into_user_cart
+from dashboard.services import merge_session_wishlist_into_user_wishlist
+from notifications.email import (
+    DEFAULT_RECIPIENT_NAME,
+    EMAIL_LANGUAGE,
+    send_notification_email_task,
+)
+from notifications.models import NotificationTemplate
 
 from .lockout import is_locked_out, lockout_response, reset_failures
 from .serializers import (

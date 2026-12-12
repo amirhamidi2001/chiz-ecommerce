@@ -3,8 +3,9 @@
 # identical consideration already documented in shipping/models.py (Task
 # 7.1.1.3). Same circularity check applies here: dashboard doesn't import
 # anything from shipping, so this top-level import is safe.
-from dashboard.models import IranProvince
 from rest_framework import serializers
+
+from dashboard.models import IranProvince
 
 from .models import Shipment
 

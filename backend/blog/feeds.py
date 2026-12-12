@@ -16,12 +16,13 @@ Item URLs are the SPA's canonical ``/blog/<slug>`` (no trailing slash), exactly 
 import html
 import re
 
-from core.sitemaps import frontend_base_url, frontend_slug
 from django.contrib.syndication.views import Feed
 from django.db.models.functions import Coalesce
 from django.utils.feedgenerator import Rss201rev2Feed
 from django.utils.html import strip_tags
 from django.utils.text import Truncator
+
+from core.sitemaps import frontend_base_url, frontend_slug
 from shop.social_preview import STORE_NAME  # the brand name, "Chiz"
 
 from .models import Post
