@@ -119,6 +119,8 @@ if not DEBUG and ZARINPAL_SANDBOX:  # noqa: F405 — ZARINPAL_SANDBOX from .base
 # ─── HTTP Security Headers ────────────────────────────────────────────────────
 # These are safe to enable once your TLS cert is in place.
 SECURE_SSL_REDIRECT = config("SECURE_SSL_REDIRECT", default=True, cast=bool)
+# The container healthcheck calls this over plain http from inside the container.
+SECURE_REDIRECT_EXEMPT = [r"^api/health/ready/$"]
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 

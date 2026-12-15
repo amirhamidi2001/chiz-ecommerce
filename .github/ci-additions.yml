@@ -1,0 +1,103 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 1: replace the header comment at the top of ci.yml with this block
+# ──────────────────────────────────────────────────────────────────────────────
+# CI/CD pipeline. Five jobs:
+#   backend            backend tests
+#   frontend           frontend tests
+#   docker             validates the Docker builds
+#   deploy-staging     push to develop only, after the three above pass
+#   deploy-production  push to main only, after the three above pass
+# Pull requests run the checks and never deploy.
+#
+# Deploys SSH into the server, fast-forward the checkout in /opt/chiz to the
+# tested commit and run scripts/rolling-deploy.sh (no downtime; no automatic
+# rollback). Migrations must be backward-compatible: see docs/deployment.md.
+#
+# Each server needs: Docker Compose, a clone at /opt/chiz with read access to
+# the repo, and .env.staging or .env.prod in it. If staging and production share
+# a host, give each its own clone and change the path in one job.
+#
+# REQUIRED REPOSITORY SETTINGS (they cannot be set from this file):
+#   Settings > Environments > staging
+#     environment secrets: STAGING_HOST, STAGING_SSH_USER, STAGING_SSH_KEY
+#     deployment branches: develop only
+#   Settings > Environments > production
+#     environment secrets: PROD_HOST, PROD_SSH_USER, PROD_SSH_KEY
+#     deployment branches: main only
+#     RECOMMENDED: Required reviewers (at least one). Production holds real
+#     customer payment and order data. On Free, Pro and Team plans GitHub offers
+#     this for PUBLIC repositories only. UNTIL A REVIEWER RULE EXISTS, EVERY
+#     PUSH TO main DEPLOYS TO PRODUCTION WITHOUT APPROVAL.
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 2: paste these two jobs under the existing `jobs:` key
+# ──────────────────────────────────────────────────────────────────────────────
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, docker]
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    environment: staging
+    concurrency:            # one deploy at a time; never cancel one mid-way
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.STAGING_SSH_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          command_timeout: 30m
+          script: |
+            set -eu
+            cd /opt/chiz
+            git fetch origin develop
+            git checkout develop
+            git merge --ff-only ${{ github.sha }}
+            bash scripts/rolling-deploy.sh staging
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, docker]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production   # add Required reviewers in repo settings (see header)
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.PROD_HOST }}
+          username: ${{ secrets.PROD_SSH_USER }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          command_timeout: 30m
+          script: |
+            set -eu
+            cd /opt/chiz
+            git fetch origin main
+            git checkout main
+            git merge --ff-only ${{ github.sha }}
+            bash scripts/rolling-deploy.sh prod
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 3: add these two steps to the existing `backend` job, before `Run pytest`
+# (they assume the job runs commands in backend/ and has the database env set)
+# ──────────────────────────────────────────────────────────────────────────────
+#      # A model change without its migration file breaks real databases.
+#      # If this fails: run `python manage.py makemigrations` in backend/,
+#      # commit the generated file(s) and push again.
+#      - name: Check for missing migrations
+#        id: migrations
+#        run: python manage.py makemigrations --check --dry-run
+#
+#      - name: How to fix missing migrations
+#        if: failure() && steps.migrations.outcome == 'failure'
+#        run: |
+#          echo "::error title=Migration check failed::Run 'python manage.py makemigrations' in backend/, commit the file(s) and push again."

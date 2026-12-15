@@ -6,7 +6,7 @@
 # runtime config still comes from the .env file / environment.
 
 # ─── Stage 1: base — shared OS packages + Python deps ────────────────────────
-FROM python:3.11-slim AS base
+FROM python:3.11-slim AS deps
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -34,11 +34,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip config --user set global.index https://mirror-pypi.runflare.com/simple \
-    && pip config --user set global.index-url https://mirror-pypi.runflare.com/simple \
-    && pip config --user set global.trusted-host repo.hmirror.ir \
-    && pip install --upgrade pip \
+RUN pip install --upgrade pip \
     && pip install -r requirements.txt
+
+FROM deps AS base
 
 COPY . .
 
@@ -50,6 +49,23 @@ COPY . .
 # The development stage ALSO compiles at container start (docker-compose.dev.yml)
 # because its source is bind-mounted over /app, which hides this build output.
 RUN django-admin compilemessages
+
+# ─── Backup worker: the app plus pg_dump and the AWS CLI ─────────────────────
+# Built on `deps`, not `base`, so a code change does not reinstall these tools.
+# Kept above the other stages so the default (last) target is unchanged.
+FROM deps AS backup
+
+# pg_dump must match the server's major version (postgres:15): a newer one writes
+# dumps that do not restore cleanly into 15. Debian ships a different major, so use PGDG.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-common ca-certificates \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-15 \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install "awscli>=1.36,<2"
+
+COPY . .
+ENV DJANGO_SETTINGS_MODULE=core.settings.production
 
 # ─── Stage 2: development — Django dev server (hot reload via volume mount) ───
 FROM base AS development

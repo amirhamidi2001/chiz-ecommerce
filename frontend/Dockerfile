@@ -25,6 +25,10 @@ ARG VITE_ALLOW_INDEXING=
 ENV VITE_ALLOW_INDEXING=$VITE_ALLOW_INDEXING
 ARG VITE_SITEMAP_URL=
 ENV VITE_SITEMAP_URL=$VITE_SITEMAP_URL
+# API / WebSocket origins (used by docker-compose.staging.yml). Deliberately no default and no ENV:
+# a build that does not pass them behaves as before (frontend/.env.* or the localhost fallback).
+ARG VITE_API_BASE_URL
+ARG VITE_WS_URL
 RUN npm run build
 
 FROM nginx:stable-alpine

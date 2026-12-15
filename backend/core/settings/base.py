@@ -413,6 +413,8 @@ CELERY_RESULT_SERIALIZER = "json"
 # affects NEWLY created django_celery_beat schedules — existing
 # CrontabSchedule rows keep the timezone they were saved with.
 CELERY_TIMEZONE = TIME_ZONE
+# Only the `backup` service consumes this queue: it alone has pg_dump and the backup script.
+CELERY_TASK_ROUTES = {"core.tasks.backup_database": {"queue": "backup"}}
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers.DatabaseScheduler"
 
 

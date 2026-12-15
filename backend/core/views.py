@@ -1,9 +1,27 @@
+from django.core.cache import cache
+from django.http import JsonResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.health import run_health_checks
+from core.health import check_database, run_health_checks
+
+
+def readiness(request):
+    """
+    GET /api/health/ready/: can THIS process serve requests (database and Redis)?
+
+    Used by the container healthcheck during rolling deploys. Unlike HealthCheckView it
+    does not wait on a Celery task (a stopped worker must not mark every web replica
+    unready) and it is a plain Django view, so DRF throttling never rejects a probe.
+    """
+    ready = check_database()
+    try:
+        cache.get("readiness")
+    except Exception:
+        ready = False
+    return JsonResponse({"ready": ready}, status=200 if ready else 503)
 
 
 class HealthCheckView(APIView):

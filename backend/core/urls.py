@@ -27,7 +27,7 @@ from drf_spectacular.views import (
 )
 
 from blog.sitemaps import BlogSitemap
-from core.views import HealthCheckView
+from core.views import HealthCheckView, readiness
 from shop.sitemaps import BrandSitemap, CategorySitemap, ProductSitemap
 from shop.social_preview import share_product_preview  # PoC (Task 15.1.2.3 spike)
 
@@ -45,6 +45,7 @@ urlpatterns = [
     path(settings.ADMIN_URL, admin.site.urls),
     # Health check
     path("api/health/", HealthCheckView.as_view(), name="health-check"),
+    path("api/health/ready/", readiness, name="health-ready"),
     # Apps
     path("api/auth/", include("accounts.urls")),
     path("api/contact/", include("contact.urls")),
