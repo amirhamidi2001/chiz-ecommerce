@@ -10,7 +10,13 @@ Usage:
 import copy
 import logging
 
+import sentry_sdk
 from decouple import config
+from sentry_sdk.integrations.celery import CeleryIntegration
+from sentry_sdk.integrations.django import DjangoIntegration
+from sentry_sdk.integrations.logging import LoggingIntegration
+
+from core.sentry_scrubbing import scrub_breadcrumb, scrub_event
 
 from .base import *  # noqa: F401, F403
 
@@ -20,6 +26,88 @@ logger = logging.getLogger(__name__)
 DEBUG = False
 
 ALLOWED_HOSTS = config("ALLOWED_HOSTS").split(",")
+
+
+# ─── Error tracking (Sentry) ───────────────────────────────────────────────────
+# Initialised first so the warnings and errors raised further down are covered.
+# Configured here only: development.py never imports this module. Inert while
+# SENTRY_DSN is empty. Applies to web, Celery worker, beat and backup processes.
+#
+# Do not upgrade to sentry-sdk 3.x by bumping the pin alone: it rejects
+# send_default_pii with a TypeError at startup, and its other options differ.
+SENTRY_DSN = config("SENTRY_DSN", default="")
+if SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[
+            DjangoIntegration(),
+            CeleryIntegration(),
+            # Every logger.error() / .exception() becomes an event.
+            # level=None: log lines are not kept as breadcrumbs (they can hold
+            # PII and OTP codes, e.g. from the console SMS provider).
+            LoggingIntegration(level=None, event_level="ERROR"),
+        ],
+        traces_sample_rate=config("SENTRY_TRACES_SAMPLE_RATE", default=0.1, cast=float),
+        environment=config("ENVIRONMENT", default="production"),
+        # PII: customer names, addresses, phones and payment data must not leave.
+        send_default_pii=False,
+        # Both are ON by default regardless of send_default_pii: POST bodies
+        # (checkout address, phone) and stack-frame variables (order, user, OTP).
+        max_request_body_size="never",
+        include_local_variables=False,
+        before_send=scrub_event,
+        before_send_transaction=scrub_event,
+        before_breadcrumb=scrub_breadcrumb,
+    )
+
+
+# ─── Logging — one JSON object per line ───────────────────────────────────────
+# Production/staging only. base.py has no LOGGING and development.py keeps Django's default
+# plain-text console output, the same base/override split used for every other
+# environment-specific setting here.
+#
+# Complementary to Sentry, not duplicated by it: Sentry's LoggingIntegration hooks every
+# logger regardless of handlers or propagate, and turns ERROR+ into grouped, alertable
+# issues; this config ships everything at INFO+ to stdout for the log aggregator.
+#
+# Every app logger (payments, notifications, ...) reaches "root" and needs no entry here;
+# add one only to give a logger a different level.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {"()": "core.middleware.RequestIdLogFilter"},
+        "strip_sensitive": {"()": "core.logging_filters.StripSensitiveExtrasFilter"},
+    },
+    "formatters": {
+        "json": {
+            "()": "pythonjsonlogger.json.JsonFormatter",
+            "format": "%(levelname)s %(name)s %(message)s %(request_id)s",
+            # ISO 8601 with a UTC offset: %(asctime)s is local time with no zone, which
+            # aggregators misread. Extra={...} fields and tracebacks (exc_info) are included.
+            "timestamp": True,
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            # stdout, not StreamHandler's default stderr: shippers commonly tag every stderr
+            # line as an error, whatever level the JSON says.
+            "stream": "ext://sys.stdout",
+            "formatter": "json",
+            "filters": ["request_id", "strip_sensitive"],
+        },
+    },
+    "root": {"handlers": ["console"], "level": "INFO"},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+    },
+}
 
 
 # ─── CORS — production frontend origin only ───────────────────────────────────

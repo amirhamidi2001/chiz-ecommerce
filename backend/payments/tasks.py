@@ -31,6 +31,7 @@ from django.utils import timezone
 
 from .gateways import get_payment_gateway
 from .models import PaymentTransaction
+from .alerting import RECONCILIATION, PaymentFailure
 from .services import process_verification_result
 
 logger = logging.getLogger(__name__)
@@ -79,7 +80,19 @@ def reconcile_stuck_payment_transactions():
         )
 
         final_txn = process_verification_result(
-            txn.gateway, txn.authority, success=result.success, result=result
+            txn.gateway,
+            txn.authority,
+            success=result.success,
+            result=result,
+            failure=(
+                None
+                if result.success
+                else PaymentFailure(
+                    RECONCILIATION,
+                    error_message=result.error_message,
+                    gateway_unreachable=result.raw_response is None,
+                )
+            ),
         )
 
         if final_txn.status == PaymentTransaction.Status.SUCCESS:

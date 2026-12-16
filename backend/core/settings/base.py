@@ -72,6 +72,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Request id (core/middleware.py): first, so every later middleware's log lines and every
+    # response, including ones that short-circuit the chain, carry it.
+    "core.middleware.RequestIdMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Admin IP allowlist (core/middleware.py). Early on purpose: a refused admin request is
@@ -421,6 +424,9 @@ CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers.DatabaseScheduler"
 # ─── CORS ─────────────────────────────────────────────────────────────────────
 # Override in environment-specific files as needed.
 CORS_ALLOW_CREDENTIALS = True
+# Without this a browser hides X-Request-ID (RequestIdMiddleware) from cross-origin JS, so the
+# storefront could not show or report it.
+CORS_EXPOSE_HEADERS = ["X-Request-ID"]
 
 
 # ─── Admin access restriction by network origin ────────────────────────────────

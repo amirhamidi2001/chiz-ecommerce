@@ -29,6 +29,10 @@ ENV VITE_SITEMAP_URL=$VITE_SITEMAP_URL
 # a build that does not pass them behaves as before (frontend/.env.* or the localhost fallback).
 ARG VITE_API_BASE_URL
 ARG VITE_WS_URL
+# Sentry (src/main.jsx): baked into the bundle, so rebuild after changing either. Like the two
+# above: no default, no ENV. An unset VITE_SENTRY_DSN means Sentry stays off in the browser.
+ARG VITE_SENTRY_DSN
+ARG VITE_ENVIRONMENT
 RUN npm run build
 
 FROM nginx:stable-alpine

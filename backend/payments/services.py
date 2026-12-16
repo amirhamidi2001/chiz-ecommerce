@@ -55,6 +55,8 @@ from order.services.coupon import release_coupon_redemption
 from order.services.stock import release_reserved_stock
 from order.signals import suppress_status_notification
 
+from .alerting import report_payment_failure
+
 
 def finalize_transaction_success(txn, result):
     """
@@ -134,10 +136,14 @@ def _notify_order_confirmed_on_commit(order):
     )
 
 
-def finalize_transaction_failure(txn):
+def finalize_transaction_failure(txn, failure=None):
     """
     Apply a confirmed-failed/cancelled verification to `txn` and its
     order, releasing any stock reserved at order-creation time.
+
+    `failure` (payments.alerting.PaymentFailure) says WHY, and switches on Sentry alerting
+    once this transaction has committed. Callers that pass nothing (the admin's manual
+    "mark failed", tests) are not alerted on.
 
     Caller must already hold a lock on `txn` (select_for_update()) and
     have confirmed txn.status == PENDING — this function does not
@@ -161,8 +167,19 @@ def finalize_transaction_failure(txn):
         # same rule as an explicit cancellation (see cancel_order()).
         release_coupon_redemption(order)
 
+    if failure is not None:
+        # After commit: a rolled-back failure must not alert, and nothing slow or fallible
+        # (Redis, Sentry) runs while the row lock is held. Plain values, not the model.
+        facts = {
+            "gateway": txn.gateway,
+            "transaction_id": txn.pk,
+            "amount": txn.amount,
+            "order_number": order.order_number,
+        }
+        transaction.on_commit(lambda: report_payment_failure(failure=failure, **facts))
 
-def process_verification_result(gateway, authority, success, result=None):
+
+def process_verification_result(gateway, authority, success, result=None, failure=None):
     """
     The ONLY place allowed to mutate a PaymentTransaction's status.
 
@@ -201,6 +218,6 @@ def process_verification_result(gateway, authority, success, result=None):
         if success:
             finalize_transaction_success(txn, result)
         else:
-            finalize_transaction_failure(txn)
+            finalize_transaction_failure(txn, failure)
 
         return txn

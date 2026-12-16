@@ -84,6 +84,7 @@ pytest-django==4.12.0
 python-crontab==3.4.0
 python-dateutil==2.9.0.post0
 python-decouple==3.8
+python-json-logger==4.2.0
 pytokens==0.4.1
 pytz==2025.2
 PyYAML==6.0.3
@@ -92,6 +93,7 @@ referencing==0.37.0
 requests==2.34.2
 responses==0.26.3
 rpds-py==0.30.0
+sentry-sdk[django,celery]==2.78.0
 service-identity==24.2.0
 six==1.17.0
 sqlparse==0.6.1

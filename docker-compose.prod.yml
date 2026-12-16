@@ -170,6 +170,8 @@ services:
         # production site, never for staging/preview (needs a real https VITE_SITE_URL).
         VITE_ALLOW_INDEXING: ${VITE_ALLOW_INDEXING:-}
         VITE_SITEMAP_URL: ${VITE_SITEMAP_URL:-}   # optional; default <VITE_SITE_URL>/sitemap.xml
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}     # browser error tracking; empty = off
+        VITE_ENVIRONMENT: ${VITE_ENVIRONMENT:-production}
       # Uses the final nginx stage in frontend/Dockerfile (no "target" needed —
       # the last FROM in a multi-stage file is the default build target)
     restart: unless-stopped

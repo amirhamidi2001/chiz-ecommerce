@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.shortcuts import redirect
 from django.urls import reverse
+import sentry_sdk
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -12,6 +13,7 @@ from rest_framework.views import APIView
 
 from order.models import Order
 
+from .alerting import CUSTOMER_CANCELLED, VERIFICATION_FAILED, PaymentFailure
 from .gateways import get_payment_gateway
 from .models import PaymentGatewayConfig, PaymentTransaction
 from .serializers import PaymentInitiateSerializer
@@ -116,6 +118,19 @@ class PaymentInitiateView(APIView):
             # matters: a string of failures across the whole fallback
             # chain is a strong signal of a genuine multi-gateway outage,
             # not a one-off blip.
+            # The logger.error below becomes a Sentry event (LoggingIntegration). Tag it so an
+            # alert rule can page on it, and give it the chain that failed. No new event:
+            # a second capture here would report every failure twice.
+            sentry_sdk.set_tag("payment_alert", "all_gateways_failed")
+            sentry_sdk.set_context(
+                "payment_initiation",
+                {
+                    "order_number": order.order_number,
+                    "amount": order.total,
+                    "attempted": attempted,
+                    "configured_chain": gateway_chain,
+                },
+            )
             logger.error(
                 "All configured payment gateways failed to initiate for "
                 "order %s. Attempted, in order: %s",
@@ -134,6 +149,23 @@ class PaymentInitiateView(APIView):
             )
 
         if len(attempted) > 1:
+            # Recovered by fallback: the customer paid, so this is information, not an
+            # incident. It still tells you the PRIMARY gateway is failing.
+            sentry_sdk.capture_message(
+                f"Payment gateway fallback used: {attempted[:-1]} failed, "
+                f"{succeeded_with!r} succeeded",
+                level="info",
+                tags={"payment_alert": "fallback_used", "gateway": attempted[0]},
+                contexts={
+                    "payment_initiation": {
+                        "order_number": order.order_number,
+                        "amount": order.total,
+                        "failed_gateways": attempted[:-1],
+                        "succeeded_with": succeeded_with,
+                    }
+                },
+                fingerprint=["payment-gateway-fallback-used", attempted[0]],
+            )
             logger.info(
                 "Payment gateway fallback succeeded for order %s: %r worked "
                 "after %s failed first.",
@@ -236,7 +268,12 @@ class PaymentCallbackView(APIView):
             # is entirely gateway-specific (see extract_callback_params()
             # on each concrete gateway) — this view just trusts the
             # normalized boolean.
-            final_txn = process_verification_result(gateway, authority, success=False)
+            final_txn = process_verification_result(
+                gateway,
+                authority,
+                success=False,
+                failure=PaymentFailure(CUSTOMER_CANCELLED),
+            )
             return self._redirect_for_failure(final_txn, reason="cancelled")
 
         # IMPORTANT: verify_payment() is a network call to the gateway —
@@ -269,7 +306,16 @@ class PaymentCallbackView(APIView):
                 )
             return self._redirect_for_failure(final_txn, reason="already_failed")
 
-        final_txn = process_verification_result(gateway, authority, success=False)
+        final_txn = process_verification_result(
+            gateway,
+            authority,
+            success=False,
+            failure=PaymentFailure(
+                VERIFICATION_FAILED,
+                error_message=result.error_message,
+                gateway_unreachable=result.raw_response is None,
+            ),
+        )
         return self._redirect_for_failure(final_txn, reason="verification_failed")
 
     def _redirect_for_failure(self, txn, reason):

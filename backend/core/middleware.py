@@ -10,8 +10,11 @@ front of Daphne (it rejects before a Django worker is touched). This middleware 
 application-side layer that still holds if the proxy config drifts or is bypassed.
 """
 
+import contextvars
 import logging
+import uuid
 
+import sentry_sdk
 from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.conf import settings
 from django.http import HttpResponseForbidden
@@ -121,3 +124,76 @@ class AdminIPAllowlistMiddleware:
         if trusted < 1 or len(entries) < trusted:
             return None  # fewer hops than trusted proxies: malformed or forged -> fail closed
         return parse_client_ip(entries[-trusted])
+
+
+# ── request id ────────────────────────────────────────────────────────────────────────
+# A ContextVar, not threading.local: under Daphne many requests share one thread (async
+# views, and sync views hop through asgiref), so a thread-local would leak one request's id
+# into another's log lines. asgiref copies the context into the threads it hands sync code to.
+_request_id = contextvars.ContextVar("request_id", default="-")
+
+
+def get_request_id():
+    """The id of the request being handled in this context, or "-" outside a request."""
+    return _request_id.get()
+
+
+class RequestIdMiddleware:
+    """
+    Gives every request a fresh id: ``request.request_id``, the ``X-Request-ID`` response
+    header (on error responses too: Django has already turned an exception into a 500 by the
+    time it returns here), a ``request_id`` field on every log line (RequestIdLogFilter), and
+    a ``request_id`` tag on Sentry events, so a customer's screenshot or a Sentry issue can be
+    matched to its exact log lines.
+
+    An id sent by the caller is deliberately ignored: it would let anyone inject text into
+    the logs or pose as another request. First in MIDDLEWARE so every other middleware's log
+    lines, and the responses they short-circuit (CORS preflight, HTTPS redirect, a refused
+    admin request), carry it.
+
+    The id is set and never reset. Django logs an error response that a view RETURNED (the
+    ``django.request`` "Bad Gateway: /api/..." line) after the whole middleware chain has
+    returned, so resetting here would blank the id on exactly the lines you most want to
+    correlate. Under ASGI (Daphne, which this project serves with) every request runs in its
+    own task and context, so the value ends with the request. A WSGI server would keep the
+    last id on a worker thread until the next request replaced it: if you ever serve with
+    gunicorn, add a reset on ``request_finished``.
+    """
+
+    sync_capable = True
+    async_capable = True
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self.async_mode = iscoroutinefunction(get_response)
+        if self.async_mode:
+            markcoroutinefunction(self)
+
+    def __call__(self, request):
+        if self.async_mode:
+            return self.__acall__(request)
+        self._begin(request)
+        response = self.get_response(request)
+        response["X-Request-ID"] = request.request_id
+        return response
+
+    async def __acall__(self, request):
+        self._begin(request)
+        response = await self.get_response(request)
+        response["X-Request-ID"] = request.request_id
+        return response
+
+    @staticmethod
+    def _begin(request):
+        request_id = str(uuid.uuid4())
+        request.request_id = request_id
+        sentry_sdk.set_tag("request_id", request_id)  # no-op while Sentry is off
+        _request_id.set(request_id)
+
+
+class RequestIdLogFilter(logging.Filter):
+    """Stamps ``record.request_id`` on every record so the JSON format's field is always set."""
+
+    def filter(self, record):
+        record.request_id = get_request_id()
+        return True

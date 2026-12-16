@@ -40,6 +40,7 @@ x-staging-safety: &staging-safety
   SNAPBOX_SANDBOX: "True"
   ALOPEYK_API_KEY: ""               # AloPeyk has no confirmed sandbox
   SMS_PROVIDER_CLASS: notifications.sms.console.ConsoleSMSProvider  # logs only
+  ENVIRONMENT: staging              # Sentry tag; the code default is "production"
 
 services:
 
@@ -199,6 +200,8 @@ services:
         VITE_WS_URL: ${STAGING_WS_URL:?run with --env-file .env.staging}
         VITE_ALLOW_INDEXING: ""     # staging is never crawlable (ADR 0004)
         VITE_SITEMAP_URL: ""
+        VITE_SENTRY_DSN: ${STAGING_VITE_SENTRY_DSN:-}   # empty = browser error tracking off
+        VITE_ENVIRONMENT: staging                       # never "production" here
     restart: unless-stopped
     volumes:
       - static_volume_staging:/app/staticfiles:ro
