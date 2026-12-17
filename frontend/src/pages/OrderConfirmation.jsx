@@ -4,6 +4,7 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { getOrderDetail, isAuthenticated } from '../services/api';
 import { useCart } from '../context/CartContext';
 import { formatToman } from '../utils/money';
+import { trackPurchase } from '../utils/analytics';
 import { formatJalaliDate } from '../utils/jalaliDate';
 
 // ─── Status helpers ───────────────────────────────────────────────────────────
@@ -93,6 +94,11 @@ const OrderConfirmation = () => {
     };
     load();
   }, [id]);
+
+  // Ignores unpaid and already-counted orders, so a reload is safe.
+  useEffect(() => {
+    trackPurchase(order);
+  }, [order]);
 
   if (loading) return <Spinner />;
 

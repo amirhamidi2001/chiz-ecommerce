@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { adminAPI } from "../../services/api";
 import StatCard from "../../components/admin/StatCard";
+import ConversionFunnel from "../../components/admin/ConversionFunnel";
 import { formatToman } from '../../utils/money';
 import { roundToWholeToman } from '../../utils/money';
 
@@ -199,6 +200,9 @@ const AdminAnalytics = () => {
           }
         />
       </div>
+
+      {/* Keyed by period so a change starts from a clean loading state */}
+      <ConversionFunnel key={period} period={period} />
 
       {/* Revenue over time */}
       <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">

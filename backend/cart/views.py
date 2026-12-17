@@ -9,6 +9,7 @@ from shop.models import ProductVariant
 
 from .models import Cart, CartItem
 from .serializers import CartApplyCouponSerializer, CartItemSerializer, CartSerializer
+from .services import record_cart_add
 
 
 def get_or_create_cart(request):
@@ -81,6 +82,7 @@ class CartView(APIView):
         if not created:
             cart_item.quantity += quantity
             cart_item.save()
+        record_cart_add(cart)
 
         cart.refresh_from_db()
         response_serializer = CartSerializer(cart, context={"request": request})

@@ -1,6 +1,7 @@
 // src/context/CartContext.jsx
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { normalizeCart } from '../utils/cartShape';
+import { trackAddToCart } from '../utils/analytics';
 import {
     getCart,
     addToCart,
@@ -92,6 +93,7 @@ export const CartProvider = ({ children }) => {
         try {
             const { data } = await addToCart(variantId, quantity);
             setCart(data);
+            trackAddToCart(data, variantId, quantity);
             return { success: true, message: 'Item added to cart!' };
         } catch (err) {
             const msg =

@@ -202,6 +202,7 @@ services:
         VITE_SITEMAP_URL: ""
         VITE_SENTRY_DSN: ${STAGING_VITE_SENTRY_DSN:-}   # empty = browser error tracking off
         VITE_ENVIRONMENT: staging                       # never "production" here
+        VITE_PLAUSIBLE_DOMAIN: ${STAGING_PLAUSIBLE_DOMAIN:-}   # e.g. staging.chiz.com; never the prod name
     restart: unless-stopped
     volumes:
       - static_volume_staging:/app/staticfiles:ro
@@ -213,6 +214,70 @@ services:
       retries: 5
     depends_on:
       - backend
+
+  # ── Plausible analytics (docs/analytics.md) ─────────────────────────────────
+  # Its own Postgres and ClickHouse: never point it at this project's `db`.
+  # Events arrive through the proxy at /stats/api/event. The dashboard is bound
+  # to loopback only (SSH tunnel). Versions follow plausible/community-edition v3.2.1.
+  plausible_db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    volumes:
+      - plausible_db_data_staging:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: postgres   # upstream default; reachable only on the Compose network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+
+  plausible_events_db:
+    image: clickhouse/clickhouse-server:24.12-alpine
+    restart: unless-stopped
+    volumes:
+      - plausible_event_data_staging:/var/lib/clickhouse
+      - plausible_event_logs_staging:/var/log/clickhouse-server
+      - ./deploy/plausible/clickhouse/logs.xml:/etc/clickhouse-server/config.d/logs.xml:ro
+      - ./deploy/plausible/clickhouse/ipv4-only.xml:/etc/clickhouse-server/config.d/ipv4-only.xml:ro
+      - ./deploy/plausible/clickhouse/low-resources.xml:/etc/clickhouse-server/config.d/low-resources.xml:ro
+      - ./deploy/plausible/clickhouse/default-profile-low-resources-overrides.xml:/etc/clickhouse-server/users.d/default-profile-low-resources-overrides.xml:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      - CLICKHOUSE_SKIP_USER_SETUP=1
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 -O - http://127.0.0.1:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+
+  plausible:
+    image: ghcr.io/plausible/community-edition:v3.2.1
+    restart: unless-stopped
+    command: sh -c "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"
+    depends_on:
+      plausible_db:
+        condition: service_healthy
+      plausible_events_db:
+        condition: service_healthy
+    volumes:
+      - plausible_data_staging:/var/lib/plausible
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    environment:
+      TMPDIR: /var/lib/plausible/tmp
+      BASE_URL: ${PLAUSIBLE_BASE_URL:-http://localhost:8101}
+      # No `:?` here: a missing key must stop only Plausible, not every compose command.
+      SECRET_KEY_BASE: ${PLAUSIBLE_SECRET_KEY_BASE:-}
+    ports:
+      - "127.0.0.1:8101:8000"
 
   # ── Reverse proxy — the only published ports ────────────────────────────────
   # Stays up during deploys; the script changes which replicas it routes to.
@@ -235,6 +300,10 @@ volumes:
   static_volume_staging:
   media_volume_staging:
   backup_storage_staging:
+  plausible_db_data_staging:
+  plausible_event_data_staging:
+  plausible_event_logs_staging:
+  plausible_data_staging:
 
 networks:
   default:

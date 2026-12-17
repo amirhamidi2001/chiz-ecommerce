@@ -53,3 +53,7 @@ is actually working end-to-end, not just that the containers started:
    ```
    Once real project tasks exist, swap `debug_task` for one of those
    (e.g. `from shop.tasks import some_task; some_task.delay()`).
+
+## Analytics
+
+Self-hosted Plausible (not GA4, because of Google service reliability for our audience in Iran). See [docs/analytics.md](docs/analytics.md).

@@ -1,5 +1,5 @@
 // src/pages/Checkout.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { createOrder, initiatePayment, isAuthenticated, dashboardAPI, getShippingQuote } from '../services/api';
@@ -8,6 +8,7 @@ import ShippingOptionPicker from '../components/ShippingOptionPicker';
 import { NEW_ADDRESS } from '../utils/address';
 import { IRAN_PROVINCES, isValidPostalCode } from '../constants/provinces';
 import { formatToman, percentOfRial } from '../utils/money';
+import { trackBeginCheckout } from '../utils/analytics';
 import { TAX_BASIS_POINTS } from '../constants/pricing';
 
 // Tax rate (basis points) and integer rounding: constants/pricing.js + utils/money.js.
@@ -224,6 +225,15 @@ const Checkout = () => {
   const showCouponProblem = Boolean(couponCode && couponError && !placedOrder);
   const total = subtotal + shippingCost + tax - discount;
   const items = cart?.items ?? [];
+
+  // Once per visit, when the page first has something to check out. An empty
+  // cart or a signed-out visitor (redirected above) is not a checkout.
+  const beganCheckout = useRef(false);
+  useEffect(() => {
+    if (beganCheckout.current || cartLoading || items.length === 0 || !isAuthenticated()) return;
+    beganCheckout.current = true;
+    trackBeginCheckout(cart);
+  }, [cart, cartLoading, items.length]);
 
   // ── Input handlers ──────────────────────────────────────────────────────────
   const handleChange = (e) => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -1036,4 +1036,35 @@ describe('Checkout', () => {
     });
   });
 
+});
+
+describe('analytics: begin_checkout', () => {
+  beforeEach(() => {
+    window.plausible = vi.fn();
+    isAuthenticated.mockReturnValue(true);
+    dashboardAPI.getAddresses.mockResolvedValue({ data: [] });
+  });
+  afterEach(() => { delete window.plausible; });
+
+  const page = () => <MemoryRouter><Checkout /></MemoryRouter>;
+
+  it('fires once, when the cart has loaded', async () => {
+    useCart.mockReturnValue(CART_LOADING_STATE);
+    const { rerender } = render(page());
+    expect(window.plausible).not.toHaveBeenCalled();
+
+    useCart.mockReturnValue(CART_READY_STATE);
+    rerender(page());
+    rerender(page());
+    await waitFor(() => expect(window.plausible).toHaveBeenCalledTimes(1));
+    expect(window.plausible).toHaveBeenCalledWith('begin_checkout', {
+      props: { items: 2, total: 899_700 },
+    });
+  });
+
+  it('does not fire for an empty cart', () => {
+    useCart.mockReturnValue(CART_EMPTY_STATE);
+    render(page());
+    expect(window.plausible).not.toHaveBeenCalled();
+  });
 });

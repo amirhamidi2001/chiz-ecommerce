@@ -1,8 +1,16 @@
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import UserType
+from cart.models import Cart, CartAddEvent, CartItem
+from cart.services import record_cart_add
+from dashboard.models import Wishlist
+from dashboard.services import get_conversion_funnel
+from order.models import Order, OrderItem
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -1867,3 +1875,150 @@ class TestCouponUsageEndpoint:
     @pytest.mark.parametrize("limit", ["abc", "0", "201"])
     def test_bad_limit_returns_400(self, admin_client, limit):
         assert admin_client.get(COUPON_USAGE_URL, {"limit": limit}).status_code == 400
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# get_conversion_funnel
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def _window():
+    now = timezone.now()
+    return now - timedelta(days=7), now + timedelta(minutes=1)
+
+
+def _cart_add(user, days_ago=0):
+    cart, _ = Cart.objects.get_or_create(user=user)
+    record_cart_add(cart)
+    event = cart.add_events.latest("id")
+    CartAddEvent.objects.filter(pk=event.pk).update(
+        created_at=timezone.now() - timedelta(days=days_ago)
+    )
+    return cart
+
+
+@pytest.mark.django_db
+class TestGetConversionFunnel:
+
+    def test_counts_only_activity_inside_the_range(self, make_user, make_order):
+        buyer, browser, old = make_user(), make_user(), make_user()
+        _cart_add(old, days_ago=30)  # also means tracking predates the window
+        _cart_add(buyer)
+        _cart_add(buyer)  # same cart, counted once
+        _cart_add(browser)
+        make_order(user=buyer, status="processing")
+        stale = make_order(user=old, status="delivered")
+        Order.objects.filter(pk=stale.pk).update(
+            created_at=timezone.now() - timedelta(days=30)
+        )
+
+        data = get_conversion_funnel(*_window())
+
+        assert data["carts_with_items"] == 2
+        assert data["orders_created"] == 1
+        assert data["orders_completed"] == 1
+        assert data["cart_to_checkout_rate"] == 50.0
+        assert data["checkout_to_purchase_rate"] == 100.0
+        assert data["overall_cart_to_purchase_rate"] == 50.0
+
+    def test_completed_excludes_pending_and_cancelled(self, make_user, make_order):
+        for order_status in (
+            "pending",
+            "cancelled",
+            "processing",
+            "shipped",
+            "delivered",
+        ):
+            make_order(user=make_user(), status=order_status)
+
+        data = get_conversion_funnel(*_window())
+
+        assert data["orders_created"] == 5
+        assert data["orders_completed"] == 3
+        assert data["checkout_to_purchase_rate"] == 60.0
+
+    def test_zero_denominators_give_none(self, customer):
+        _cart_add(customer, days_ago=30)
+
+        data = get_conversion_funnel(*_window())
+
+        assert data["carts_with_items"] == 0
+        assert data["orders_created"] == 0
+        assert data["cart_to_checkout_rate"] is None
+        assert data["checkout_to_purchase_rate"] is None
+        assert data["overall_cart_to_purchase_rate"] is None
+
+    def test_window_older_than_tracking_reports_unknown_not_zero(self, customer):
+        _cart_add(customer, days_ago=2)
+
+        data = get_conversion_funnel(*_window())
+
+        assert data["carts_with_items"] is None
+        assert data["cart_to_checkout_rate"] is None
+
+    def test_clearing_the_cart_does_not_remove_the_buyer(self, customer, make_variant):
+        _cart_add(customer, days_ago=30)
+        cart = _cart_add(customer)
+        CartItem.objects.create(cart=cart, variant=make_variant(), quantity=1)
+
+        cart.clear()  # what confirmed payment success does
+
+        assert get_conversion_funnel(*_window())["carts_with_items"] == 1
+
+
+# Every way into a cart must be recorded.
+@pytest.mark.django_db
+class TestCartAddIsRecorded:
+
+    def test_add_endpoint_records_each_add_and_not_a_rejected_one(
+        self, customer_client, make_variant
+    ):
+        variant = make_variant()
+        for _ in range(2):
+            customer_client.post("/api/cart/", {"variant_id": variant.pk})
+        customer_client.post("/api/cart/", {"variant_id": 999999})
+
+        assert CartAddEvent.objects.count() == 2
+
+    def test_login_merge_keeps_guest_history(
+        self, anon_client, make_variant, make_user
+    ):
+        make_user(email="guest@example.com", password="testPass123!")
+        anon_client.post("/api/cart/", {"variant_id": make_variant().pk})
+        assert CartAddEvent.objects.count() == 1
+
+        response = anon_client.post(
+            "/api/auth/login/",
+            {"email": "guest@example.com", "password": "testPass123!"},
+        )
+
+        assert response.status_code == 200, response.data
+        event = CartAddEvent.objects.get()
+        assert event.cart.user.email == "guest@example.com"
+
+    def test_reorder_records_an_add(
+        self, customer_client, customer, make_order, make_variant
+    ):
+        variant = make_variant()
+        order = make_order(user=customer, status="delivered")
+        OrderItem.objects.create(
+            order=order,
+            product=variant.product,
+            variant=variant,
+            product_name=variant.product.name,
+            unit_price=variant.price,
+            quantity=1,
+        )
+        url = reverse("order:order-reorder", args=[order.pk])
+
+        assert customer_client.post(url).data["added_count"] == 1
+        assert CartAddEvent.objects.filter(cart__user=customer).count() == 1
+
+    def test_wishlist_move_records_an_add(
+        self, customer_client, customer, make_variant
+    ):
+        item = Wishlist.objects.create(user=customer, product=make_variant().product)
+        url = f"/api/dashboard/wishlist/{item.pk}/move-to-cart/"
+
+        assert customer_client.post(url).status_code == 200
+        assert CartAddEvent.objects.filter(cart__user=customer).count() == 1

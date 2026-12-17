@@ -2,12 +2,23 @@ from datetime import date, datetime, time, timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, BigIntegerField, Count, F, OuterRef, Q, Subquery, Sum
+from django.db.models import (
+    Avg,
+    BigIntegerField,
+    Count,
+    F,
+    Min,
+    OuterRef,
+    Q,
+    Subquery,
+    Sum,
+)
 from django.db.models.functions import Coalesce, TruncDate, TruncMonth
 from django.utils import timezone
 
 from accounts.models import UserType
-from cart.models import CartItem
+from cart.models import CartAddEvent, CartItem
+from cart.services import record_cart_add
 from core.money import percent_of
 from dashboard.models import PriceAdjustmentLog
 from order.models import Order, OrderItem
@@ -200,6 +211,53 @@ def get_admin_overview(period: str = "30d", start=None, end=None) -> dict:
             }
             for item in revenue_chart
         ],
+    }
+
+
+def get_conversion_funnel(start, end) -> dict:
+    """
+    Cart -> order -> paid order, from this database. Product views are not here:
+    they exist only in the analytics tool.
+
+    Period totals, not a cohort: an order in the window may come from a cart
+    filled before it, and a shopper who retries a failed payment creates more
+    than one order. cart_to_checkout_rate can therefore exceed 100.
+
+    Cart activity is only recorded from the day CartAddEvent was deployed. For a
+    window that starts earlier, carts_with_items and the rates based on it are
+    None rather than an undercount.
+    """
+    tracking_since = CartAddEvent.objects.aggregate(first=Min("created_at"))["first"]
+    carts_with_items = None
+    if tracking_since is not None and start >= tracking_since:
+        carts_with_items = (
+            CartAddEvent.objects.filter(created_at__range=[start, end])
+            .values("cart")
+            .distinct()
+            .count()
+        )
+
+    orders = Order.objects.filter(created_at__range=[start, end])
+    orders_created = orders.count()  # includes unpaid: pending and cancelled
+    orders_completed = orders.filter(status__in=_ACTIVE_STATUSES).count()
+
+    def rate(numerator, denominator):
+        return round(numerator / denominator * 100, 1) if denominator else None
+
+    return {
+        "carts_with_items": carts_with_items,
+        "orders_created": orders_created,
+        "orders_completed": orders_completed,
+        "cart_to_checkout_rate": (
+            None if carts_with_items is None else rate(orders_created, carts_with_items)
+        ),
+        "checkout_to_purchase_rate": rate(orders_completed, orders_created),
+        "overall_cart_to_purchase_rate": (
+            None
+            if carts_with_items is None
+            else rate(orders_completed, carts_with_items)
+        ),
+        "cart_tracking_since": tracking_since,
     }
 
 
@@ -783,5 +841,6 @@ def move_wishlist_item_to_cart(cart, wishlist_item, variant):
             CartItem.objects.filter(pk=cart_item.pk).update(
                 quantity=F("quantity") + 1, updated_at=timezone.now()
             )
+        record_cart_add(cart)
         wishlist_item.delete()
     return True

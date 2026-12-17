@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from accounts.models import UserType
 from cart.models import CartItem
+from cart.services import record_cart_add
 from cart.views import get_or_create_cart
 from core.money import rial_to_toman
 from payments.models import PaymentTransaction, RefundRequest
@@ -323,6 +324,9 @@ class OrderReorderView(APIView):
                         updated_at=timezone.now(),
                     )
                 added.append(item.product_name)
+
+            if added:
+                record_cart_add(cart)
 
         return Response(
             {"added_count": len(added), "added": added, "unavailable": unavailable},

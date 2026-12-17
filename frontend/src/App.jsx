@@ -63,6 +63,7 @@ import BlogDetails from './pages/BlogDetails';
 
 // ─── Auth hook ────────────────────────────────────────────────────────────
 import { useAuth } from './context/AuthContext';
+import { useAnalyticsPageviews } from './hooks/useAnalyticsPageviews';
 
 // ═════════════════════════════════════════════════════════════════════════
 // Layout wrappers
@@ -136,6 +137,12 @@ const GuestRoute = ({ children }) => {
   return isAuthenticated ? <Navigate to="/account" replace /> : children;
 };
 
+// A component because the hook needs the router context.
+const AnalyticsPageviews = () => {
+  useAnalyticsPageviews();
+  return null;
+};
+
 // ═════════════════════════════════════════════════════════════════════════
 // App
 // ═════════════════════════════════════════════════════════════════════════
@@ -144,6 +151,7 @@ function App() {
     <HelmetProvider>
       <SeoProvider>
         <BrowserRouter>
+          <AnalyticsPageviews />
           <AuthProvider>
             {/* Sitewide default <title>/<meta description>; pages override it by rendering <Seo> (see context/seoContext.js). */}
             <DefaultSeo />

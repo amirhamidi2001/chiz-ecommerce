@@ -59,6 +59,11 @@ urlpatterns = [
     # ── Admin analytics ───────────────────────────────────────────────────────
     path("admin/overview/", views.AdminOverviewView.as_view(), name="admin-overview"),
     path(
+        "admin/conversion-funnel/",
+        views.AdminConversionFunnelView.as_view(),
+        name="admin-conversion-funnel",
+    ),
+    path(
         "admin/revenue-stats/",
         views.AdminRevenueStatsView.as_view(),
         name="admin-revenue",

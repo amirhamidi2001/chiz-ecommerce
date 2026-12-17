@@ -33,6 +33,9 @@ ARG VITE_WS_URL
 # above: no default, no ENV. An unset VITE_SENTRY_DSN means Sentry stays off in the browser.
 ARG VITE_SENTRY_DSN
 ARG VITE_ENVIRONMENT
+# Analytics (src/utils/analytics.js, docs/analytics.md): the site name registered in Plausible.
+# Unset means no tracking.
+ARG VITE_PLAUSIBLE_DOMAIN
 RUN npm run build
 
 FROM nginx:stable-alpine

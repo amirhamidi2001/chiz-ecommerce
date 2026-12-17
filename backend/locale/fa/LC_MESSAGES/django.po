@@ -1187,3 +1187,11 @@ msgstr "شما قبلاً این دیدگاه را گزارش کرده‌اید.
 #: shop/views.py:730
 msgid "This item is currently in stock."
 msgstr "این کالا در حال حاضر موجود است."
+
+#: cart/models.py
+msgid "Cart add event"
+msgstr "رویداد افزودن به سبد خرید"
+
+#: cart/models.py
+msgid "Cart add events"
+msgstr "رویدادهای افزودن به سبد خرید"

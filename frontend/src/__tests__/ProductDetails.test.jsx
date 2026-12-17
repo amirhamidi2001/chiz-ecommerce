@@ -1471,3 +1471,31 @@ describe('ProductDetails canonical link', () => {
   });
 });
 
+
+describe('analytics: view_item', () => {
+  beforeEach(() => {
+    window.plausible = vi.fn();
+    useCart.mockReturnValue({ addToCart: vi.fn() });
+    useWishlist.mockReturnValue({ isInWishlist: () => false, toggleWishlist: vi.fn() });
+    api.getProductDetails.mockResolvedValue({ data: MOCK_PRODUCT });
+    api.getRelatedProducts.mockResolvedValue({ data: [] });
+    api.getFrequentlyBoughtTogether.mockResolvedValue({ data: [] });
+  });
+  afterEach(() => { delete window.plausible; });
+
+  it('fires exactly once when the product has loaded', async () => {
+    render(
+      <WithSeo>
+        <MemoryRouter initialEntries={['/product/test-widget-pro']}>
+          <Routes><Route path="/product/:slug" element={<ProductDetails />} /></Routes>
+        </MemoryRouter>
+      </WithSeo>,
+    );
+    expect(window.plausible).not.toHaveBeenCalled();
+    await screen.findAllByText('Test Widget Pro');
+
+    expect(window.plausible.mock.calls).toEqual([['view_item', {
+      props: { product_id: 42, product_name: 'Test Widget Pro', category: 'Widgets', price: 499_900 },
+    }]]);
+  });
+});

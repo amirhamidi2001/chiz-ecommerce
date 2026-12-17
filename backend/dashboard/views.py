@@ -492,6 +492,26 @@ class AdminOverviewView(APIView):
         return Response(data)
 
 
+class AdminConversionFunnelView(APIView):
+    """
+    GET /dashboard/admin/conversion-funnel/ — carts, orders created, orders paid.
+    Same ?period / custom-range parameters and default (30d) as the overview.
+    """
+
+    permission_classes = [IsAdminOrSuperuser]
+
+    def get(self, request):
+        try:
+            start, end = services.get_date_range(
+                request.query_params.get("period", "30d"),
+                request.query_params.get("start"),
+                request.query_params.get("end"),
+            )
+        except services.InvalidDateRange as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(services.get_conversion_funnel(start, end))
+
+
 def _report_range(request):
     """
     (start, end) for a reporting endpoint from ?period=…&start=…&end=….

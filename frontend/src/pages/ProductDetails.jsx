@@ -14,6 +14,7 @@ import {
   buildProductCanonical,
 } from '../utils/seo';
 import { addRecentlyViewed } from '../utils/recentlyViewed';
+import { trackViewItem } from '../utils/analytics';
 import { formatToman } from '../utils/money';
 import { formatRating, formatReviewCount } from '../utils/numerals';
 import ResponsiveImage from '../components/ResponsiveImage';
@@ -509,6 +510,7 @@ const ProductDetails = () => {
         // Only after the product actually loaded, so name/thumbnail/price are real.
         // Never throws (storage errors are swallowed inside the util).
         addRecentlyViewed(data);
+        trackViewItem(data);
         setRelatedProducts(
           Array.isArray(relatedRes.data) ? relatedRes.data : relatedRes.data.results || [],
         );

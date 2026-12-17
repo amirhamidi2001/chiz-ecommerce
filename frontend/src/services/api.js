@@ -521,6 +521,7 @@ export const adminAPI = {
   // Analytics
   getOverview: (period = '30d') => api.get('/dashboard/admin/overview/', { params: { period } }),
   getRevenueStats: (months = 12) => api.get('/dashboard/admin/revenue-stats/', { params: { months } }),
+  getConversionFunnel: (period = '30d') => api.get('/dashboard/admin/conversion-funnel/', { params: { period } }),
   getUserStats: () => api.get('/dashboard/admin/user-stats/'),
   getProductStats: () => api.get('/dashboard/admin/product-stats/'),
 

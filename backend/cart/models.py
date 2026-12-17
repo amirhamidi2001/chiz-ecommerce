@@ -125,3 +125,20 @@ class CartItem(models.Model):
         if self.unit_price is None or self.quantity is None:
             return 0
         return self.unit_price * self.quantity
+
+
+class CartAddEvent(models.Model):
+    """
+    One row per "something was added to this cart", for the admin conversion funnel.
+
+    CartItem cannot answer "which carts had activity in this window": Cart.clear()
+    deletes the items once payment succeeds, so every buyer would vanish from the
+    count. Rows here are never removed by clearing or editing a cart.
+    """
+
+    cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="add_events")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = _("Cart add event")
+        verbose_name_plural = _("Cart add events")

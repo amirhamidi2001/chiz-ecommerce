@@ -1,6 +1,11 @@
 from django.db import transaction
 
-from .models import Cart
+from .models import Cart, CartAddEvent
+
+
+def record_cart_add(cart):
+    """Call from every path that puts items into a cart (not the login merge)."""
+    CartAddEvent.objects.create(cart=cart)
 
 
 def merge_session_cart_into_user_cart(request, user):
@@ -26,6 +31,10 @@ def merge_session_cart_into_user_cart(request, user):
         return
 
     if not session_cart.items.exists():
+        if session_cart.add_events.exists():
+            # Deleting the guest cart would cascade its history away.
+            user_cart, _ = Cart.objects.get_or_create(user=user)
+            session_cart.add_events.update(cart=user_cart)
         session_cart.delete()
         return
 
@@ -43,4 +52,6 @@ def merge_session_cart_into_user_cart(request, user):
                 item.pk = None
                 item.cart = user_cart
                 item.save()
+        # One shopper, one cart in the funnel; timestamps are kept.
+        session_cart.add_events.update(cart=user_cart)
         session_cart.delete()

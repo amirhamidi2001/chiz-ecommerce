@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -425,5 +425,34 @@ describe('OrderConfirmation', () => {
       await user.click(shippingHeader);
       await screen.findByText('Jane Doe');
     });
+  });
+});
+
+describe('analytics: purchase', () => {
+  beforeEach(() => { window.plausible = vi.fn(); localStorage.clear(); });
+  afterEach(() => { delete window.plausible; });
+
+  const mountWith = async (overrides) => {
+    getOrderDetail.mockResolvedValue({
+      data: buildOrder({ created_at: new Date().toISOString(), ...overrides }),
+    });
+    const view = renderWithRoute();
+    await screen.findAllByText(/Wireless Headphones/);
+    return view;
+  };
+
+  it('fires once across two mounts of the same order (a refresh)', async () => {
+    const paid = { status: 'processing', order_number: 'ORD-REFRESH' };
+    (await mountWith(paid)).unmount();
+    await mountWith(paid);
+
+    expect(window.plausible.mock.calls).toEqual([
+      ['purchase', { props: { order_number: 'ORD-REFRESH', total: 1_021_900, items: 2 } }],
+    ]);
+  });
+
+  it.each(['pending', 'cancelled'])('does not fire for a %s order', async (status) => {
+    await mountWith({ status, order_number: `ORD-${status}` });
+    expect(window.plausible).not.toHaveBeenCalled();
   });
 });

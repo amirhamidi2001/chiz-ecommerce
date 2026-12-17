@@ -51,6 +51,7 @@ vi.mock("../../services/api", () => ({
     getRevenueStats: vi.fn(),
     getUserStats: vi.fn(),
     getProductStats: vi.fn(),
+    getConversionFunnel: vi.fn(() => new Promise(() => {})),
   },
 }));
 

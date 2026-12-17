@@ -5,6 +5,7 @@ import './index.css'
 import App from './App.jsx'
 import ErrorFallbackPage from './components/ErrorFallbackPage.jsx'
 import { scrubBreadcrumb, scrubEvent } from './utils/sentryScrub.js'
+import { initAnalytics } from './utils/analytics.js'
 
 // Active only when a DSN was baked into the build (VITE_SENTRY_DSN, see frontend/Dockerfile).
 // SDK 11 collects cookies, user info, request/response bodies and URL query strings
@@ -28,6 +29,9 @@ if (import.meta.env.VITE_SENTRY_DSN) {
     beforeBreadcrumb: scrubBreadcrumb,
   })
 }
+
+// Before the first render, so the landing pageview is not lost. No-op without VITE_PLAUSIBLE_DOMAIN.
+initAnalytics()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

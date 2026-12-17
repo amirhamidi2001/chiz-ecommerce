@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CartProvider, useCart } from '../context/CartContext';
@@ -858,5 +858,34 @@ describe('refreshCart', () => {
 
     expect(ok).toBe(false);
     expect(screen.getByTestId('error').textContent).toBe('null');
+  });
+});
+
+describe('analytics: add_to_cart', () => {
+  beforeEach(() => { window.plausible = vi.fn(); });
+  afterEach(() => { delete window.plausible; });
+
+  it('fires only after the API accepts the add, with the server price', async () => {
+    let accept;
+    addToCart.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    renderWithCart(<TestConsumer />);
+    await userEvent.click(screen.getByText('addToCart'));
+    expect(window.plausible).not.toHaveBeenCalled();
+
+    await act(async () => accept({
+      data: makeCart({ items: [{ id: 10, quantity: 3, unit_price: 249_900, variant: { id: 501 } }] }),
+    }));
+    expect(window.plausible).toHaveBeenCalledTimes(1);
+    expect(window.plausible).toHaveBeenCalledWith('add_to_cart', {
+      props: { variant_id: 501, quantity: 3, price: 249_900 },
+    });
+  });
+
+  it('does not fire when the API rejects the add', async () => {
+    addToCart.mockRejectedValue({ response: { status: 400, data: {} } });
+    renderWithCart(<TestConsumer />);
+    await userEvent.click(screen.getByText('addToCart'));
+    await waitFor(() => expect(addToCart).toHaveBeenCalled());
+    expect(window.plausible).not.toHaveBeenCalled();
   });
 });

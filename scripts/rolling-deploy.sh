@@ -182,6 +182,9 @@ reload_proxy                  # picks up edits to deploy/proxy/nginx.conf
 route_to_service backend 8000
 route_to_service frontend 80
 
+# Analytics must never block a release.
+dc up -d plausible || log "WARNING: Plausible did not start; the site is unaffected (docs/analytics.md)"
+
 roll backend 8000 "$BACKEND_REPLICAS" "$DRAIN_SECONDS" update_celery
 roll frontend 80 1 5
 log "done"

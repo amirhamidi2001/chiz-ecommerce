@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 from rest_framework import status
 
 # ── URL constants ─────────────────────────────────────────────────────────────
@@ -4587,3 +4588,28 @@ class TestCatalogExportPermissions:
 
     def test_write_methods_are_not_allowed(self, admin_client):
         assert admin_client.post(CATALOG_EXPORT_URL).status_code == 405
+
+
+@pytest.mark.django_db
+class TestAdminConversionFunnelView:
+    URL = "/api/dashboard/admin/conversion-funnel/"
+
+    def test_admin_only(self, anon_client, customer_client, admin_client):
+        assert anon_client.get(self.URL).status_code == 401
+        assert customer_client.get(self.URL).status_code == 403
+        assert admin_client.get(self.URL).status_code == 200
+
+    def test_period_and_custom_range(self, admin_client, make_order, customer):
+        make_order(user=customer, status="pending")
+        today = timezone.localdate().isoformat()
+
+        assert admin_client.get(self.URL, {"period": "7d"}).data["orders_created"] == 1
+        custom = {"period": "custom", "start": "2020-01-01", "end": "2020-01-31"}
+        assert admin_client.get(self.URL, custom).data["orders_created"] == 0
+        custom = {"period": "custom", "start": today, "end": today}
+        assert admin_client.get(self.URL, custom).data["orders_created"] == 1
+
+    def test_bad_custom_range_is_400(self, admin_client):
+        response = admin_client.get(self.URL, {"period": "custom"})
+        assert response.status_code == 400
+        assert "detail" in response.data

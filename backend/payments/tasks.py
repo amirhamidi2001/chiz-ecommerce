@@ -29,9 +29,9 @@ from celery import shared_task
 from django.conf import settings
 from django.utils import timezone
 
+from .alerting import RECONCILIATION, PaymentFailure
 from .gateways import get_payment_gateway
 from .models import PaymentTransaction
-from .alerting import RECONCILIATION, PaymentFailure
 from .services import process_verification_result
 
 logger = logging.getLogger(__name__)
