@@ -1195,3 +1195,11 @@ msgstr "رویداد افزودن به سبد خرید"
 #: cart/models.py
 msgid "Cart add events"
 msgstr "رویدادهای افزودن به سبد خرید"
+
+#: accounts/views.py
+msgid "Subscribed."
+msgstr "عضویت شما در خبرنامه ثبت شد."
+
+#: accounts/views.py
+msgid "Unsubscribed."
+msgstr "عضویت شما در خبرنامه لغو شد."

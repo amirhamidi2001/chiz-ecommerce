@@ -26,9 +26,11 @@ from notifications.email import (
 from notifications.models import NotificationTemplate
 
 from .lockout import is_locked_out, lockout_response, reset_failures
+from .models import NewsletterSubscriber
 from .serializers import (
     ChangePasswordSerializer,
     CurrentUserSerializer,
+    NewsletterSubscribeSerializer,
     OTPRequestSerializer,
     OTPVerifySerializer,
     PasswordResetConfirmSerializer,
@@ -36,6 +38,7 @@ from .serializers import (
     ProfileSerializer,
     RegisterSerializer,
 )
+from .services.newsletter import mark_unsubscribed, reconcile_newsletter_subscription
 from .services.otp import (
     OTPCooldownError,
     OTPExpiredError,
@@ -140,6 +143,10 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+
+        # A guest who subscribed to the newsletter before creating this
+        # account gets their subscription linked and carried onto the profile.
+        reconcile_newsletter_subscription(user)
 
         _send_welcome_email(user)
         merge_session_cart_into_user_cart(request, user)
@@ -462,3 +469,84 @@ class OTPVerifyView(APIView):
             },
             status=status.HTTP_201_CREATED if is_new_user else status.HTTP_200_OK,
         )
+
+
+# ─── Newsletter (guest capture) ─────────────────────────────────────────────────
+
+
+class NewsletterSubscribeView(APIView):
+    """
+    POST /api/auth/newsletter/subscribe/
+    Body: { email }
+
+    Captures newsletter interest from a visitor who may have no account.
+
+    If the email already belongs to an account, that account's
+    ``Profile.newsletter`` is switched on instead of creating a second,
+    disconnected NewsletterSubscriber row. Otherwise a standalone subscriber
+    row is created (or re-activated). Reconciliation with a later registration
+    happens in RegisterView.
+
+    Always answers with the same generic 200 whichever branch ran, so this
+    endpoint cannot be used to learn whether an email is registered (same
+    principle as PasswordResetRequestView and OTPRequestView).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveRateThrottle]
+
+    def post(self, request):
+        serializer = NewsletterSubscribeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].lower().strip()
+
+        existing_user = User.objects.filter(email__iexact=email).first()
+        if existing_user:
+            profile = existing_user.profile
+            profile.newsletter = True
+            profile.save(update_fields=["newsletter"])
+            return Response({"detail": _("Subscribed.")}, status=status.HTTP_200_OK)
+
+        # get_or_create copes with two simultaneous first-time requests for the
+        # same email (the unique constraint loses one, which then re-reads), so
+        # a double-click cannot surface an IntegrityError as a 500.
+        subscriber, created = NewsletterSubscriber.objects.get_or_create(
+            email=email, defaults={"user": None}
+        )
+        if not created and subscriber.unsubscribed_at:
+            subscriber.unsubscribed_at = None
+            subscriber.save(update_fields=["unsubscribed_at"])
+        return Response({"detail": _("Subscribed.")}, status=status.HTTP_200_OK)
+
+
+class NewsletterUnsubscribeView(APIView):
+    """
+    POST /api/auth/newsletter/unsubscribe/
+    Body: { email }
+
+    Mirror of the subscribe view: ``Profile.newsletter = False`` for an email
+    that belongs to an account, ``unsubscribed_at`` for a standalone
+    subscriber. Same generic response whether or not anything matched.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthSensitiveRateThrottle]
+
+    def post(self, request):
+        serializer = NewsletterSubscribeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].lower().strip()
+
+        existing_user = User.objects.filter(email__iexact=email).first()
+        if existing_user:
+            profile = existing_user.profile
+            profile.newsletter = False
+            profile.save(update_fields=["newsletter"])
+
+        # Also stamp any guest row for this email (including one linked to the
+        # account at registration): the Profile is the live switch for an
+        # account, but if the account is later deleted the row survives
+        # (on_delete=SET_NULL) and must not turn back into an active
+        # subscription.
+        mark_unsubscribed(email)
+        return Response({"detail": _("Unsubscribed.")}, status=status.HTTP_200_OK)

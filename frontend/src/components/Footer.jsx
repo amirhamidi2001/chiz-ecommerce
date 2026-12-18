@@ -1,11 +1,17 @@
 // src/components/Footer.jsx
 import { Link } from 'react-router-dom';
+import NewsletterSignup from './NewsletterSignup';
 
 const Footer = () => {
   return (
     <footer className="bg-emerald-900 text-emerald-300">
       {/* Main Footer */}
       <div className="container mx-auto px-4 py-12">
+        {/* Newsletter signup (works without an account) */}
+        <div className="mb-10 border-b border-emerald-800 pb-10">
+          <NewsletterSignup />
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* About Column */}
           <div>

@@ -5,6 +5,8 @@ from .views import (
     ChangePasswordView,
     CurrentUserView,
     LoginView,
+    NewsletterSubscribeView,
+    NewsletterUnsubscribeView,
     OTPRequestView,
     OTPVerifyView,
     PasswordResetConfirmView,
@@ -32,4 +34,14 @@ urlpatterns = [
     ),
     path("otp/request/", OTPRequestView.as_view(), name="otp-request"),
     path("otp/verify/", OTPVerifyView.as_view(), name="otp-verify"),
+    path(
+        "newsletter/subscribe/",
+        NewsletterSubscribeView.as_view(),
+        name="newsletter-subscribe",
+    ),
+    path(
+        "newsletter/unsubscribe/",
+        NewsletterUnsubscribeView.as_view(),
+        name="newsletter-unsubscribe",
+    ),
 ]

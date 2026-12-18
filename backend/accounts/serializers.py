@@ -304,3 +304,12 @@ class OTPVerifySerializer(serializers.Serializer):
 
     def validate_phone_number(self, value):
         return _validate_and_normalize_iranian_phone(value)
+
+
+# ─── Newsletter (guest capture) ───────────────────────────────────────────────
+
+
+class NewsletterSubscribeSerializer(serializers.Serializer):
+    """Body for both the subscribe and unsubscribe endpoints: { email }."""
+
+    email = serializers.EmailField()

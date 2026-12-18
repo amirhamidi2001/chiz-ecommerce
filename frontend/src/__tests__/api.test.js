@@ -297,6 +297,12 @@ describe('Axios interceptors', () => {
       expect(result.headers.Authorization).toBe('Bearer tok_abc');
     });
 
+    it('does not attach the token when the request opts out with skipAuth', () => {
+      localStorage.setItem('access_token', 'tok_abc');
+      const result = requestFulfilled({ headers: {}, skipAuth: true });
+      expect(result.headers.Authorization).toBeUndefined();
+    });
+
     it('does not add Authorization header when no token present', () => {
       const config = { headers: {} };
       const result = requestFulfilled(config);

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import (
     AbstractBaseUser,
     BaseUserManager,
@@ -208,3 +209,40 @@ class OTPCode(models.Model):
     def __str__(self):
         status = "used" if self.is_used else "active"
         return f"OTP for {self.phone_number} ({self.purpose}) - {status}"
+
+
+class NewsletterSubscriber(models.Model):
+    """
+    Newsletter interest captured from a visitor who has NO account.
+
+    Deliberately separate from ``Profile.newsletter`` (which drives
+    ``notify()``'s channel selection for authenticated users and is not touched
+    by this model). A subscription for an email that already belongs to an
+    account is stored on that account's Profile instead — see
+    ``NewsletterSubscribeView`` — so this table only ever holds addresses with
+    no account at the time they subscribed. If one of them later registers,
+    ``services.newsletter.reconcile_newsletter_subscription`` links the row to
+    the new user and carries the preference onto ``Profile.newsletter``.
+    """
+
+    email = models.EmailField(unique=True)
+    subscribed_at = models.DateTimeField(auto_now_add=True)
+    unsubscribed_at = models.DateTimeField(null=True, blank=True)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="newsletter_subscription",
+        help_text="Linked automatically if/when this email later registers a real account.",
+    )
+
+    class Meta:
+        ordering = ["-subscribed_at"]
+
+    @property
+    def is_active(self):
+        return self.unsubscribed_at is None
+
+    def __str__(self):
+        return f"{self.email} ({'active' if self.is_active else 'unsubscribed'})"

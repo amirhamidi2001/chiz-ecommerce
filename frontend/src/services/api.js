@@ -38,7 +38,10 @@ export const isAuthenticated = () => Boolean(getAccessToken());
 api.interceptors.request.use(
   (config) => {
     const token = getAccessToken();
-    if (token) config.headers.Authorization = `Bearer ${token}`;
+    // `skipAuth` is for public endpoints that should work the same for everyone:
+    // a stale token would otherwise 401 them and trigger the refresh-or-redirect-
+    // to-login handler below, which is wrong for e.g. a footer signup box.
+    if (token && !config.skipAuth) config.headers.Authorization = `Bearer ${token}`;
     return config;
   },
   (error) => Promise.reject(error),
@@ -125,6 +128,16 @@ export const parseErrors = (error) => {
 // AUTH  →  /api/auth/
 // Used by AuthContext — must be exported before any other API group.
 // ═══════════════════════════════════════════════════════════════════════════
+export const newsletterAPI = {
+  /**
+   * POST /auth/newsletter/subscribe/
+   * Body: { email }. Public (no account needed); the response is the same
+   * generic 200 whether or not the email already has an account.
+   */
+  subscribe: (email) =>
+    api.post('/auth/newsletter/subscribe/', { email }, { skipAuth: true }),
+};
+
 export const authAPI = {
   /**
    * POST /auth/login/

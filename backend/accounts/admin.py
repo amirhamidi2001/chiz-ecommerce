@@ -7,7 +7,7 @@ from django.utils.translation import gettext_lazy as _
 from core.admin_mixins import ContentValidatedImageAdminMixin
 from core.validators import AVATAR_MAX_MB
 
-from .models import OTPCode, Profile, User
+from .models import NewsletterSubscriber, OTPCode, Profile, User
 
 
 @admin.register(User)
@@ -142,3 +142,12 @@ class OTPCodeAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(NewsletterSubscriber)
+class NewsletterSubscriberAdmin(admin.ModelAdmin):
+    list_display = ("email", "subscribed_at", "unsubscribed_at", "user")
+    list_filter = ("unsubscribed_at",)
+    search_fields = ("email",)
+    readonly_fields = ("subscribed_at",)
+    raw_id_fields = ("user",)
