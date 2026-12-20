@@ -420,6 +420,16 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_ROUTES = {"core.tasks.backup_database": {"queue": "backup"}}
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers.DatabaseScheduler"
 
+# A cart with items and no activity for this long counts as abandoned and gets
+# one recovery email (cart.tasks.send_abandoned_cart_recovery_notifications).
+# How long a personal coupon issued from the welcome / referral-reward template
+# stays valid (promotions.services.issue_welcome_coupon, ...).
+PERSONAL_COUPON_VALID_DAYS = config("PERSONAL_COUPON_VALID_DAYS", default=30, cast=int)
+
+ABANDONED_CART_THRESHOLD_HOURS = config(
+    "ABANDONED_CART_THRESHOLD_HOURS", default=24, cast=int
+)
+
 
 # ─── CORS ─────────────────────────────────────────────────────────────────────
 # Override in environment-specific files as needed.

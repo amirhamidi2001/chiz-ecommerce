@@ -52,6 +52,11 @@ def merge_session_cart_into_user_cart(request, user):
                 item.pk = None
                 item.cart = user_cart
                 item.save()
+                # New product interest in the user's cart: re-arm abandoned-
+                # cart recovery, same rule as CartView.post().
+                Cart.objects.filter(pk=user_cart.pk).update(
+                    abandonment_notified_at=None
+                )
         # One shopper, one cart in the funnel; timestamps are kept.
         session_cart.add_events.update(cart=user_cart)
         session_cart.delete()

@@ -10,6 +10,7 @@ const MENU = [
   { id: "reviews", label: "My Reviews", icon: "bi-star" },
   { id: "addresses", label: "Addresses", icon: "bi-geo-alt" },
   { id: "payments", label: "Payment History", icon: "bi-receipt" },
+  { id: "referral", label: "Refer a Friend", icon: "bi-gift" },
   { id: "settings", label: "Account Settings", icon: "bi-gear" },
 ];
 

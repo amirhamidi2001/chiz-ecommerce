@@ -2,6 +2,7 @@ import logging
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import translation
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -24,9 +25,11 @@ from notifications.email import (
     send_notification_email_task,
 )
 from notifications.models import NotificationTemplate
+from notifications.services import notify
+from promotions.services import issue_welcome_coupon
 
 from .lockout import is_locked_out, lockout_response, reset_failures
-from .models import NewsletterSubscriber
+from .models import NewsletterSubscriber, Referral
 from .serializers import (
     ChangePasswordSerializer,
     CurrentUserSerializer,
@@ -49,6 +52,7 @@ from .services.otp import (
     generate_otp,
     verify_otp,
 )
+from .services.referrals import find_referrer, process_referrer_reward
 from .throttles import AuthSensitiveRateThrottle, PhoneOTPRequestThrottle
 from .tokens import password_reset_token
 
@@ -73,9 +77,14 @@ def _queue_email(**kwargs):
         logger.exception("Could not queue %s email", kwargs.get("event"))
 
 
-def _send_welcome_email(user):
+# Used in the referrer's reward email when the new user left their first name blank.
+DEFAULT_REFERRED_NAME = "یکی از دوستان شما"
+
+
+def _send_welcome_email(user, welcome_coupon=None):
     """
-    Queue a welcome email for a newly registered user.
+    Queue a welcome email for a newly registered user, carrying their personal
+    welcome coupon code when one was issued.
 
     Subject and plain-text part are rendered here under EMAIL_LANGUAGE
     (Persian), not the request's language: the HTML (rendered by the task, also
@@ -88,16 +97,24 @@ def _send_welcome_email(user):
         text_message = _("Hi %(first_name)s, welcome! Your account is ready.") % {
             "first_name": first_name
         }
+        if welcome_coupon is not None:
+            text_message += " " + _("Your welcome coupon code: %(code)s") % {
+                "code": welcome_coupon.code
+            }
+    context = {
+        "first_name": first_name,
+        "email": user.email,
+        "shop_url": settings.FRONTEND_URL,
+    }
+    if welcome_coupon is not None:
+        context["welcome_coupon_code"] = welcome_coupon.code
+        context["welcome_coupon_valid_days"] = settings.PERSONAL_COUPON_VALID_DAYS
     _queue_email(
         recipient=user.email,
         subject=subject,
         body_text=text_message,
         template_name="accounts/emails/welcome.html",
-        context={
-            "first_name": first_name,
-            "email": user.email,
-            "shop_url": settings.FRONTEND_URL,
-        },
+        context=context,
         event=NotificationTemplate.Event.WELCOME,
         user_id=user.pk,
     )
@@ -130,8 +147,13 @@ def _send_password_reset_email(user, request):
 
 class RegisterView(APIView):
     """
-    Body: { email, first_name, last_name, password }
-    Returns: { email, first_name, last_name, access, refresh }
+    Body: { email, first_name, last_name, password, referral_code? }
+    Returns: { email, first_name, last_name, welcome_coupon_code, access, refresh }
+
+    welcome_coupon_code is the new user's personal single-use coupon, or null
+    when no welcome-coupon template is configured. referral_code ("REF000123")
+    is optional; when valid it records who referred the new user and rewards
+    the referrer.
     """
 
     permission_classes = [AllowAny]
@@ -142,13 +164,28 @@ class RegisterView(APIView):
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+        referrer = find_referrer(serializer.validated_data.get("referral_code", ""))
+
+        # The account and its referral link are created together: a signup is
+        # never left recorded without the referral it was made with.
+        with transaction.atomic():
+            user = serializer.save()
+            referral = (
+                Referral.objects.create(referrer=referrer, referred_user=user)
+                if referrer is not None
+                else None
+            )
+
+        # Everything below is a perk. None of it may fail the registration.
+        welcome_coupon = _issue_welcome_coupon_safely(user)
+        if referral is not None:
+            _reward_referrer(referral, user)
 
         # A guest who subscribed to the newsletter before creating this
         # account gets their subscription linked and carried onto the profile.
         reconcile_newsletter_subscription(user)
 
-        _send_welcome_email(user)
+        _send_welcome_email(user, welcome_coupon)
         merge_session_cart_into_user_cart(request, user)
         merge_session_wishlist_into_user_wishlist(request, user)
 
@@ -158,10 +195,64 @@ class RegisterView(APIView):
                 "email": user.email,
                 "first_name": user.profile.first_name,
                 "last_name": user.profile.last_name,
+                "welcome_coupon_code": welcome_coupon.code if welcome_coupon else None,
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+def _issue_welcome_coupon_safely(user):
+    try:
+        return issue_welcome_coupon(user)
+    except Exception:  # noqa: BLE001 — a coupon problem must not fail signup
+        logger.exception("Could not issue welcome coupon for user %s", user.pk)
+        return None
+
+
+def _reward_referrer(referral, new_user):
+    """
+    Give the referrer their reward coupon and tell them. At most once per
+    referral (process_referrer_reward); never raises. The referred user's own
+    reward is their normal welcome coupon.
+    """
+    try:
+        coupon = process_referrer_reward(referral)
+        if coupon is None:
+            return
+        notify(
+            referral.referrer,
+            NotificationTemplate.Event.REFERRAL_REWARD,
+            {
+                "coupon_code": coupon.code,
+                "referred_user_name": new_user.profile.first_name
+                or DEFAULT_REFERRED_NAME,
+            },
+        )
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.exception(
+            "Could not process referral reward for referral %s", referral.pk
+        )
+
+
+class ReferralInfoView(APIView):
+    """
+    GET → { referral_code, referral_link, referrals_count } for the signed-in
+    user: the code to share, the signup link that pre-fills it, and how many
+    people have signed up with it.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        code = request.user.profile.referral_code
+        return Response(
+            {
+                "referral_code": code,
+                "referral_link": f"{settings.FRONTEND_URL}/register?ref={code}",
+                "referrals_count": request.user.referrals_made.count(),
+            }
         )
 
 

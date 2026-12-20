@@ -155,6 +155,13 @@ export const authAPI = {
     api.post('/auth/register/', data),
 
   /**
+   * GET /auth/referral/
+   * Returns: { referral_code, referral_link, referrals_count }
+   */
+  getReferral: () =>
+    api.get('/auth/referral/'),
+
+  /**
    * POST /auth/logout/
    * Body: { refresh }  — blacklists the refresh token server-side
    */

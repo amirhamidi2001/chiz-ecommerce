@@ -1,5 +1,9 @@
+import secrets
 from dataclasses import dataclass
+from datetime import timedelta
 
+from django.conf import settings
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -99,6 +103,16 @@ def validate_coupon(
     except Coupon.DoesNotExist:
         return CouponValidationResult(valid=False, error=_("Invalid coupon code."))
 
+    # Campaign templates (welcome / referral reward) only hold the discount
+    # settings that personal coupons are cloned from; they are not redeemable.
+    # A personal coupon is redeemable only by the user it was issued to. Both
+    # get the SAME answer as an unknown code, so a leaked or guessed personal
+    # code reveals nothing about whose it is or that it exists.
+    if coupon.is_welcome_coupon or coupon.is_referral_reward_coupon:
+        return CouponValidationResult(valid=False, error=_("Invalid coupon code."))
+    if coupon.is_personal and coupon.assigned_user_id != user.id:
+        return CouponValidationResult(valid=False, error=_("Invalid coupon code."))
+
     if not coupon.is_active:
         return CouponValidationResult(
             valid=False, error=_("This coupon is no longer active.")
@@ -184,4 +198,73 @@ def validate_coupon(
 
     return CouponValidationResult(
         valid=True, coupon=coupon, discount_amount=discount_amount
+    )
+
+
+# ─── Personal (per-user) coupons cloned from an admin-configured template ──────
+
+WELCOME_COUPON_PREFIX = "WELCOME"
+REFERRAL_REWARD_COUPON_PREFIX = "REFERRAL"
+_CODE_ATTEMPTS = 5
+
+
+def _issue_personal_coupon(user, *, template_flag: str, prefix: str):
+    """
+    Clone the active template coupon flagged `template_flag` into a brand-new
+    coupon that only `user` can redeem, once, within
+    settings.PERSONAL_COUPON_VALID_DAYS.
+
+    The discount, minimum order and category/product scope are copied from the
+    template, so a template limited to certain categories yields personal
+    coupons limited to the same ones. Returns None, without raising, when no
+    active template is configured: a campaign that isn't set up must not break
+    the flow (signup) that triggers it.
+    """
+    template = Coupon.objects.filter(**{template_flag: True, "is_active": True}).first()
+    if template is None:
+        return None
+
+    now = timezone.now()
+    for _attempt in range(_CODE_ATTEMPTS):
+        code = f"{prefix}-{secrets.token_hex(4).upper()}"
+        try:
+            # Savepoint, so a (vanishingly rare) code collision doesn't poison
+            # a surrounding transaction.
+            with transaction.atomic():
+                coupon = Coupon.objects.create(
+                    code=code,
+                    discount_type=template.discount_type,
+                    percent_off=template.percent_off,
+                    fixed_amount=template.fixed_amount,
+                    min_order_amount=template.min_order_amount,
+                    max_uses=1,
+                    uses_per_user=1,
+                    valid_from=now,
+                    valid_until=now
+                    + timedelta(days=settings.PERSONAL_COUPON_VALID_DAYS),
+                    is_active=True,
+                    is_personal=True,
+                    assigned_user=user,
+                )
+                coupon.categories.set(template.categories.all())
+                coupon.products.set(template.products.all())
+            return coupon
+        except IntegrityError:
+            continue
+    return None
+
+
+def issue_welcome_coupon(user):
+    """Unique single-use welcome coupon for `user`, or None if no template is set."""
+    return _issue_personal_coupon(
+        user, template_flag="is_welcome_coupon", prefix=WELCOME_COUPON_PREFIX
+    )
+
+
+def issue_referral_reward_coupon(user):
+    """Unique single-use referral reward for `user`, or None if no template is set."""
+    return _issue_personal_coupon(
+        user,
+        template_flag="is_referral_reward_coupon",
+        prefix=REFERRAL_REWARD_COUPON_PREFIX,
     )

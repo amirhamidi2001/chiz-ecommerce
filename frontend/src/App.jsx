@@ -45,6 +45,7 @@ import ConfirmEmail from './pages/ConfirmEmail';
 import Contact from './pages/Contact';
 import Faq from './pages/Faq';
 import ForgotPassword from './pages/ForgotPassword';
+import RegisterRedirect from './components/RegisterRedirect';
 import Login from './pages/Login';
 import NotFound from './pages/NotFound';
 import OrderConfirmation from './pages/OrderConfirmation';
@@ -191,6 +192,7 @@ function App() {
 
                     {/* Guest-only (redirect to /account when logged in) */}
                     <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
+                    <Route path="/register" element={<GuestRoute><RegisterRedirect /></GuestRoute>} />
                     <Route path="/forgot-password" element={<GuestRoute><ForgotPassword /></GuestRoute>} />
                     <Route path="/reset-password/:uid/:token" element={<GuestRoute><ResetPassword /></GuestRoute>} />
                     <Route path="/confirm-email" element={<GuestRoute><ConfirmEmail /></GuestRoute>} />

@@ -1203,3 +1203,40 @@ msgstr "عضویت شما در خبرنامه ثبت شد."
 #: accounts/views.py
 msgid "Unsubscribed."
 msgstr "عضویت شما در خبرنامه لغو شد."
+
+#: accounts/views.py
+#, python-format
+msgid "Your welcome coupon code: %(code)s"
+msgstr "کد تخفیف خوش‌آمدگویی شما: %(code)s"
+
+#: accounts/serializers.py
+msgid "Invalid referral code format."
+msgstr "قالب کد معرف نامعتبر است."
+
+#: accounts/serializers.py
+msgid "Referral code not found."
+msgstr "کد معرف پیدا نشد."
+
+#: promotions/models.py
+msgid "Another coupon is already set as the welcome coupon."
+msgstr "کد تخفیف دیگری از قبل به‌عنوان کد خوش‌آمدگویی تعیین شده است."
+
+#: promotions/models.py
+msgid "Another coupon is already set as the referral reward coupon."
+msgstr "کد تخفیف دیگری از قبل به‌عنوان پاداش معرفی دوستان تعیین شده است."
+
+#: promotions/models.py
+msgid "A coupon cannot be both the welcome and the referral template."
+msgstr "یک کد تخفیف نمی‌تواند هم قالب خوش‌آمدگویی و هم قالب معرفی دوستان باشد."
+
+#: promotions/models.py
+msgid "Template for the welcome coupon: its discount settings are copied into a unique, single-use coupon issued to every new user at signup. Only one coupon may have this flag. The template itself can never be redeemed."
+msgstr "قالب کد خوش‌آمدگویی: تنظیمات تخفیف آن در زمان ثبت‌نام به یک کد یک‌بارمصرف و اختصاصی برای هر کاربر جدید کپی می‌شود. فقط یک کد تخفیف می‌تواند این گزینه را داشته باشد. خود قالب هرگز قابل استفاده نیست."
+
+#: promotions/models.py
+msgid "Template for the referral reward: its discount settings are copied into a unique, single-use coupon issued to a customer when someone signs up with their referral code. Only one coupon may have this flag. The template itself can never be redeemed."
+msgstr "قالب پاداش معرفی دوستان: تنظیمات تخفیف آن هنگام ثبت‌نام فردی با کد معرف یک مشتری، به یک کد یک‌بارمصرف و اختصاصی برای او کپی می‌شود. فقط یک کد تخفیف می‌تواند این گزینه را داشته باشد. خود قالب هرگز قابل استفاده نیست."
+
+#: promotions/models.py
+msgid "Issued to one specific user; only that user can redeem it."
+msgstr "برای یک کاربر مشخص صادر شده است؛ فقط همان کاربر می‌تواند از آن استفاده کند."

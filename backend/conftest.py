@@ -45,6 +45,8 @@ def _english_by_default(settings):
 _SEED_MIGRATIONS = (
     "notifications.migrations.0002_seed_notification_templates",
     "notifications.migrations.0004_seed_remaining_email_templates",
+    "notifications.migrations.0009_seed_abandoned_cart_template",
+    "notifications.migrations.0011_seed_referral_reward_template",
 )
 
 

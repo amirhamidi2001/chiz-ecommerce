@@ -260,9 +260,12 @@ const Login = () => {
   };
 
   // ── Register ─────────────────────────────────────────────────────────────
-  const [regData, setRegData] = useState({
+  // referralCode is pre-filled from a shared link (/register?ref=REF000123 is
+  // redirected here as ?mode=register&ref=...). It stays editable and optional.
+  const [regData, setRegData] = useState(() => ({
     firstName: '', lastName: '', email: '', password: '', confirmPassword: '', terms: false,
-  });
+    referralCode: (searchParams.get('ref') || '').trim(),
+  }));
   const [regErrors, setRegErrors] = useState({});
   const [regLoading, setRegLoading] = useState(false);
   const [showRegPw, setShowRegPw] = useState(false);
@@ -284,11 +287,14 @@ const Login = () => {
     setRegLoading(true);
     try {
       // Step 1 — create the account; response includes access + refresh tokens
+      const referralCode = regData.referralCode.trim();
       const { data } = await api.post('/auth/register/', {
         email: regData.email,
         first_name: regData.firstName,
         last_name: regData.lastName,
         password: regData.password,
+        // Optional: omitted entirely when blank.
+        ...(referralCode ? { referral_code: referralCode } : {}),
       });
 
       // Step 2 — persist the tokens so the Axios interceptor can attach them
@@ -298,7 +304,13 @@ const Login = () => {
       // Without this, user stays null → isAuthenticated false → redirect loop.
       await hydrateUser();
 
-      navigate('/account');
+      // The personal welcome coupon (null when none is configured) is shown on
+      // the account page; it is also in the welcome email.
+      if (data.welcome_coupon_code) {
+        navigate('/account', { state: { welcomeCouponCode: data.welcome_coupon_code } });
+      } else {
+        navigate('/account');
+      }
     } catch (err) {
       setRegErrors(parseErrors(err));
     } finally {
@@ -553,6 +565,21 @@ const Login = () => {
                       />
                       <PwToggle show={showRegConf} onToggle={() => setShowRegConf(!showRegConf)} />
                       <FieldError msg={regErrors.confirmPassword} />
+                    </div>
+
+                    {/* Referral code (optional) */}
+                    <div className="relative mb-4">
+                      <i className="bi bi-gift absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={regData.referralCode}
+                        onChange={(e) => setRegData({ ...regData, referralCode: e.target.value })}
+                        className={`w-full border rounded-lg ps-10 pe-3 py-3 focus:outline-none focus:border-teal-500 transition ${regErrors.referral_code ? 'border-red-400' : 'border-gray-300'}`}
+                        placeholder="Referral code (optional)"
+                        autoComplete="off"
+                        dir="ltr"
+                      />
+                      <FieldError msg={regErrors.referral_code} />
                     </div>
 
                     {/* Terms */}

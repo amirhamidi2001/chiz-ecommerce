@@ -37,6 +37,7 @@ export const PRIVATE_PATHS = [
   '/change-password', //    ProtectedRoute
   '/order-confirmation', // /order-confirmation/:id
   '/login', //              GuestRoute
+  '/register', //           GuestRoute: redirects into /login?mode=register (shared referral links)
   '/forgot-password', //    GuestRoute
   '/reset-password', //     /reset-password/:uid/:token: the path carries a one-time token
   '/confirm-email', //      GuestRoute, token in the query string

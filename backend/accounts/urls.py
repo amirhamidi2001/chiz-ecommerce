@@ -12,6 +12,7 @@ from .views import (
     PasswordResetConfirmView,
     PasswordResetRequestView,
     ProfileView,
+    ReferralInfoView,
     RegisterView,
 )
 
@@ -21,6 +22,7 @@ urlpatterns = [
     path("token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("user/", CurrentUserView.as_view(), name="current-user"),
     path("profile/", ProfileView.as_view(), name="profile"),
+    path("referral/", ReferralInfoView.as_view(), name="referral-info"),
     path("change-password/", ChangePasswordView.as_view(), name="change-password"),
     path(
         "password-reset/",

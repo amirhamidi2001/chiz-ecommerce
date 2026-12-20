@@ -19,8 +19,16 @@ class CouponAdmin(JalaliAdminMixin, admin.ModelAdmin):
         "valid_until",
         "valid_until_jalali",
         "max_uses",
+        "is_welcome_coupon",
+        "is_referral_reward_coupon",
     )
-    list_filter = ("discount_type", "is_active")
+    list_filter = (
+        "discount_type",
+        "is_active",
+        "is_welcome_coupon",
+        "is_referral_reward_coupon",
+        "is_personal",
+    )
     search_fields = ("code",)
     ordering = ("-created_at",)
     filter_horizontal = ("categories", "products")
@@ -29,7 +37,12 @@ class CouponAdmin(JalaliAdminMixin, admin.ModelAdmin):
     # beside each Gregorian input (read-only; storage and editing unchanged).
     valid_from_jalali = jalali_column("valid_from", _("Valid from (Jalali)"))
     valid_until_jalali = jalali_column("valid_until", _("Valid until (Jalali)"))
-    readonly_fields = ("valid_from_jalali", "valid_until_jalali")
+    readonly_fields = (
+        "valid_from_jalali",
+        "valid_until_jalali",
+        "is_personal",
+        "assigned_user",
+    )
     jalali_companions = {
         "valid_from": "valid_from_jalali",
         "valid_until": "valid_until_jalali",

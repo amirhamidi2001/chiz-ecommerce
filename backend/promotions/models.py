@@ -88,11 +88,63 @@ class Coupon(models.Model):
             )
         ),
     )
+    # ── Campaign templates & personal coupons ─────────────────────────────
+    # A template coupon is configuration, not something to redeem: its discount
+    # parameters are cloned into a fresh single-use PERSONAL coupon for each
+    # user (promotions.services.issue_*_coupon). Templates are therefore never
+    # accepted at checkout themselves (validate_coupon).
+    is_welcome_coupon = models.BooleanField(
+        default=False,
+        help_text=_(
+            "Template for the welcome coupon: its discount settings are copied into "
+            "a unique, single-use coupon issued to every new user at signup. "
+            "Only one coupon may have this flag. The template itself can never be "
+            "redeemed."
+        ),
+    )
+    is_referral_reward_coupon = models.BooleanField(
+        default=False,
+        help_text=_(
+            "Template for the referral reward: its discount settings are copied into "
+            "a unique, single-use coupon issued to a customer when someone signs up "
+            "with their referral code. Only one coupon may have this flag. The "
+            "template itself can never be redeemed."
+        ),
+    )
+    # Personal coupons (cloned from a template) belong to exactly one user. The
+    # flag is separate from the FK on purpose: if the user is later deleted the
+    # FK is nulled, and a coupon that merely looked "unassigned" would become
+    # redeemable by anyone. is_personal keeps it unusable instead.
+    is_personal = models.BooleanField(
+        default=False,
+        editable=False,
+        help_text=_("Issued to one specific user; only that user can redeem it."),
+    )
+    assigned_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="personal_coupons",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
         constraints = [
+            # clean() gives admins a friendly message, but save() never calls
+            # it; these make "at most one template" true under any write path.
+            models.UniqueConstraint(
+                fields=["is_welcome_coupon"],
+                condition=models.Q(is_welcome_coupon=True),
+                name="promotions_coupon_single_welcome_template",
+            ),
+            models.UniqueConstraint(
+                fields=["is_referral_reward_coupon"],
+                condition=models.Q(is_referral_reward_coupon=True),
+                name="promotions_coupon_single_referral_template",
+            ),
             whole_toman_constraint("min_order_amount"),
             whole_toman_constraint("fixed_amount"),
             models.CheckConstraint(
@@ -150,6 +202,38 @@ class Coupon(models.Model):
             if self.percent_off is not None:
                 raise ValidationError(
                     {"percent_off": _("Must be empty for fixed-amount coupons.")}
+                )
+        if self.is_welcome_coupon and self.is_referral_reward_coupon:
+            raise ValidationError(
+                _("A coupon cannot be both the welcome and the referral template.")
+            )
+        # At most one template per campaign: two flagged coupons would leave it
+        # ambiguous which one's discount new users get.
+        if self.is_welcome_coupon:
+            if (
+                Coupon.objects.filter(is_welcome_coupon=True)
+                .exclude(pk=self.pk)
+                .exists()
+            ):
+                raise ValidationError(
+                    {
+                        "is_welcome_coupon": _(
+                            "Another coupon is already set as the welcome coupon."
+                        )
+                    }
+                )
+        if self.is_referral_reward_coupon:
+            if (
+                Coupon.objects.filter(is_referral_reward_coupon=True)
+                .exclude(pk=self.pk)
+                .exists()
+            ):
+                raise ValidationError(
+                    {
+                        "is_referral_reward_coupon": _(
+                            "Another coupon is already set as the referral reward coupon."
+                        )
+                    }
                 )
 
     def save(self, *args, **kwargs):

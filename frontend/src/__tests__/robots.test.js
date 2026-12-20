@@ -314,7 +314,13 @@ describe('robots.txt matches the real routes in App.jsx', () => {
     }
   });
 
-  it('does not list routes that never existed (the brief guessed /register)', () => {
-    expect(PRIVATE_PATHS).not.toContain('/register');
+  // Replaces a hard-coded "/register must not be listed" check: /register is a real route now
+  // (it forwards shared referral links into /login?mode=register), but a path that matches NO
+  // route in App.jsx is still a mistake.
+  it('does not list routes that never existed', () => {
+    const phantom = PRIVATE_PATHS.filter(
+      (p) => !routes.some((r) => r.path === p || r.path.startsWith(`${p}/`)),
+    );
+    expect(phantom).toEqual([]);
   });
 });

@@ -131,7 +131,8 @@ class TestSeededTemplates:
     def test_every_seeded_template_is_non_empty_persian(self):
         templates = list(NotificationTemplate.objects.all())
 
-        assert len(templates) == 18
+        # 0002 + 0004 + 0009 (abandoned-cart email) + 0011 (referral-reward email).
+        assert len(templates) == 20
         for template in templates:
             assert template.body.strip(), template
             assert PERSIAN_LETTERS.search(template.body), template

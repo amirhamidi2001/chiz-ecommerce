@@ -56,9 +56,18 @@ ORDER_UPDATE_EVENTS = (
     Event.ORDER_STATUS_CHANGED,
     Event.SHIPPING_UPDATE,
 )
-PROMOTION_EVENTS = (Event.BACK_IN_STOCK, Event.PRICE_DROP)
-# Account/security mail: always email, not a preference.
-TRANSACTIONAL_EMAIL_EVENTS = (Event.WELCOME, Event.PASSWORD_RESET)
+# Marketing-flavoured, gated on Profile.promotions. ABANDONED_CART belongs here
+# deliberately: an event missing from both tuples gets NO channels at all.
+PROMOTION_EVENTS = (Event.BACK_IN_STOCK, Event.PRICE_DROP, Event.ABANDONED_CART)
+# Account/security mail: always email, not a preference. REFERRAL_REWARD is here
+# too: it is the only way the referrer learns their personal reward code, and it
+# answers something they did (inviting a friend who signed up), so it is not
+# gated on the Profile.promotions marketing opt-in.
+TRANSACTIONAL_EMAIL_EVENTS = (
+    Event.WELCOME,
+    Event.PASSWORD_RESET,
+    Event.REFERRAL_REWARD,
+)
 
 
 # SMS events that must NOT be retried when the first send fails cleanly.
@@ -128,10 +137,11 @@ def _default_channels_for(user, event: str, context: dict | None = None) -> list
 
     * OTP is always SMS-only — it isn't a preference, it's how the user
       proves phone ownership.
-    * Welcome / password-reset are always email — account mail, not marketing.
+    * Welcome / password-reset / referral-reward are always email — account mail,
+      not marketing.
     * Order events (confirmed / status / shipping) → SMS + email when the user
       has `order_updates` on.
-    * Back-in-stock / price-drop → email when the user has `promotions` on.
+    * Back-in-stock / price-drop / abandoned-cart → email when the user has `promotions` on.
     * No user / no profile (e.g. guest checkout) → whichever recipient info
       is present in `context`.
     """

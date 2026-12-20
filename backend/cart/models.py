@@ -39,6 +39,14 @@ class Cart(models.Model):
         blank=True,
         related_name="carts",
     )
+    # When the abandoned-cart recovery notification was last sent for this
+    # cart (cart.tasks). NULL = not notified for the current abandonment.
+    # Cleared when a NEW item is added, so a genuinely new abandonment can be
+    # notified again, but the same one never is.
+    abandonment_notified_at = models.DateTimeField(null=True, blank=True)
+    # "Last activity". auto_now only fires when the cart row itself is saved,
+    # so cart/signals.py also bumps it on every CartItem change; without that
+    # a shopper actively editing an old cart would look idle.
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

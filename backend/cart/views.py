@@ -82,6 +82,12 @@ class CartView(APIView):
         if not created:
             cart_item.quantity += quantity
             cart_item.save()
+        else:
+            # A NEW line is genuinely new product interest, so a fresh
+            # abandonment may be messaged again; a mere quantity bump on an
+            # existing line is the same cart and must not re-arm the
+            # notification (cart.tasks.send_abandoned_cart_recovery_...).
+            Cart.objects.filter(pk=cart.pk).update(abandonment_notified_at=None)
         record_cart_add(cart)
 
         cart.refresh_from_db()

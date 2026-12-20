@@ -169,11 +169,52 @@ class Profile(WebPConversionMixin, models.Model):
         )
         return f"{self.get_fullname()} - {identifier}"
 
+    # A user's referral code IS their id, formatted (no stored or generated
+    # code to keep unique). Padding is a minimum width, so ids past 999999
+    # simply get a longer code; accounts.referrals parses 6+ digits.
+    REFERRAL_CODE_PREFIX = "REF"
+
+    @property
+    def referral_code(self):
+        return f"{self.REFERRAL_CODE_PREFIX}{self.user_id:06d}"
+
 
 @receiver(post_save, sender=User)
 def create_profile(sender, instance, created, **kwargs):
     if created:
         Profile.objects.create(user=instance)
+
+
+class Referral(models.Model):
+    """
+    "`referrer` invited `referred_user`" — created at signup when the new user
+    supplied a valid referral code. One row per referred user (OneToOne): a user
+    can only ever have been referred once. `referrer_reward_issued` makes the
+    referrer's reward idempotent (accounts.services.referrals).
+    """
+
+    referrer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="referrals_made",
+    )
+    referred_user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="referred_by"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    referrer_reward_issued = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                name="accounts_referral_no_self_referral",
+                condition=~models.Q(referrer=models.F("referred_user")),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.referrer.email} referred {self.referred_user.email}"
 
 
 class OTPCode(models.Model):

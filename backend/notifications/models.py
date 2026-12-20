@@ -36,6 +36,8 @@ class NotificationTemplate(models.Model):
         PRICE_DROP = "price_drop", "Price Drop"
         WELCOME = "welcome", "Welcome"
         PASSWORD_RESET = "password_reset", "Password Reset"
+        ABANDONED_CART = "abandoned_cart", "Abandoned Cart Recovery"
+        REFERRAL_REWARD = "referral_reward", "Referral Reward"
 
     channel = models.CharField(max_length=10, choices=Channel.choices)
     event = models.CharField(max_length=30, choices=Event.choices)

@@ -11,6 +11,7 @@ from rest_framework.validators import UniqueValidator
 
 from core.images import image_variant_url
 
+from .services.referrals import find_referrer, normalize_referral_code
 from .tokens import password_reset_token
 from .validators import iranian_phone_regex, normalize_iranian_phone
 
@@ -42,18 +43,36 @@ class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=True)
     first_name = serializers.CharField(required=True, write_only=True)
     last_name = serializers.CharField(required=True, write_only=True)
+    # Optional "REF000123". Blank is accepted (the signup form always sends the
+    # field); anything else must belong to a real, active user — checked HERE,
+    # before the account exists, so a bad code never leaves a half-created signup.
+    referral_code = serializers.CharField(
+        required=False, allow_blank=True, write_only=True
+    )
 
     class Meta:
         model = User
-        fields = ["email", "password", "first_name", "last_name"]
+        fields = ["email", "password", "first_name", "last_name", "referral_code"]
 
     def validate_password(self, value):
         validate_password(value)
         return value
 
+    def validate_referral_code(self, value):
+        value = normalize_referral_code(value)
+        if not value:
+            return ""
+        if not re.match(r"^REF\d{6,}$", value):
+            raise serializers.ValidationError(_("Invalid referral code format."))
+        if find_referrer(value) is None:
+            raise serializers.ValidationError(_("Referral code not found."))
+        return value
+
     def create(self, validated_data):
         first_name = validated_data.pop("first_name")
         last_name = validated_data.pop("last_name")
+        # Consumed by RegisterView (which builds the Referral); not a User field.
+        validated_data.pop("referral_code", None)
         user = User.objects.create_user(
             email=validated_data["email"],
             password=validated_data["password"],

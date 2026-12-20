@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AccountSidebar from "../components/AccountSidebar";
 import OrdersTab from "../components/OrdersTab";
@@ -8,6 +8,7 @@ import AddressesTab from "../components/AddressesTab";
 import ReviewsTab from "../components/ReviewsTab";
 import SettingsTab from "../components/SettingsTab";
 import PaymentMethodsTab from "../components/PaymentMethodsTab";
+import ReferralTab from "../components/ReferralTab";
 import { dashboardAPI } from "../services/api";
 import { formatToman } from '../utils/money';
 import { formatJalaliDate } from '../utils/jalaliDate';
@@ -15,11 +16,14 @@ import { formatJalaliDate } from '../utils/jalaliDate';
 const fmt = (n) => formatToman(n);
 
 // ─── Valid tab ids ─────────────────────────────────────────────────────────
-const VALID_TABS = ["overview", "orders", "wishlist", "reviews", "addresses", "settings", "payments"];
+const VALID_TABS = ["overview", "orders", "wishlist", "reviews", "addresses", "settings", "payments", "referral"];
 
 // ─── Overview / landing tab ──────────────────────────────────────────────
 const OverviewTab = ({ onNavigate }) => {
   const { user } = useAuth();
+  // Set by the register form when the new account was issued a welcome coupon.
+  const location = useLocation();
+  const welcomeCouponCode = location.state?.welcomeCouponCode ?? null;
   const [summary, setSummary]           = useState(null);
   const [recentOrders, setRecentOrders] = useState([]);
   const [loading, setLoading]           = useState(true);
@@ -75,6 +79,20 @@ const OverviewTab = ({ onNavigate }) => {
           </div>
         )}
       </div>
+
+      {welcomeCouponCode && (
+        <div className="bg-teal-50 border border-teal-200 rounded-2xl p-5" role="status" data-testid="welcome-coupon">
+          <div className="font-semibold text-teal-800">
+            <i className="bi bi-gift me-2"></i>Here&apos;s a welcome gift for you!
+          </div>
+          <p className="text-sm text-teal-700 mt-1">
+            Use this personal, single-use coupon at checkout. It&apos;s only valid for your account.
+          </p>
+          <div dir="ltr" className="mt-3 inline-block font-mono text-lg font-bold tracking-wider bg-white border-2 border-dashed border-teal-500 text-teal-700 rounded-lg px-4 py-2">
+            {welcomeCouponCode}
+          </div>
+        </div>
+      )}
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -176,6 +194,7 @@ const TABS = {
   addresses: ()  => <AddressesTab />,
   settings:  ()  => <SettingsTab />,
   payments:  ()  => <PaymentMethodsTab />,
+  referral:  ()  => <ReferralTab />,
 };
 
 // ─── Page ──────────────────────────────────────────────────────────────────
