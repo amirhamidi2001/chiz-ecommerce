@@ -101,3 +101,21 @@ jobs:
 #        if: failure() && steps.migrations.outcome == 'failure'
 #        run: |
 #          echo "::error title=Migration check failed::Run 'python manage.py makemigrations' in backend/, commit the file(s) and push again."
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PART 4: add this step to the existing `frontend` job, after the tests
+# (Task 29.1.1.2: keeps the admin panel out of the storefront's initial download)
+# ──────────────────────────────────────────────────────────────────────────────
+# NON-BLOCKING ON PURPOSE (phase 1 of the usual two-phase rollout): `continue-on-error: true`
+# reports a red step without failing the job or blocking a merge. The size budgets in
+# frontend/scripts/check-bundle.mjs come from a SINGLE measurement, not a considered budget.
+# REVISIT after a few weeks of real builds: tighten the numbers, then delete the
+# `continue-on-error` line. The separation checks in that script (no admin chunk in the
+# initial load) are deterministic and could be made blocking sooner than the size numbers.
+#
+#      - name: Build and check bundle (admin/storefront split + size budget)
+#        working-directory: frontend
+#        continue-on-error: true # INTENTIONAL initial-rollout choice; see PART 4 comment.
+#        run: |
+#          npm run build
+#          npm run check:bundle

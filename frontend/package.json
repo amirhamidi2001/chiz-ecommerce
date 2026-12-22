@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test:e2e": "playwright test"
@@ -13,6 +14,7 @@
   "dependencies": {
     "@plausible-analytics/tracker": "0.4.7",
     "@sentry/react": "11.27.0",
+    "@tanstack/react-query": "5.108.6",
     "axios": "^1.16.0",
     "dayjs": "^1.11.23",
     "jalaali-js": "^2.0.1",
@@ -25,6 +27,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@playwright/test": "^1.66.0",
+    "@tanstack/react-query-devtools": "5.108.6",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",

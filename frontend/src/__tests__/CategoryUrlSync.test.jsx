@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within, fireEvent, act } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import Category from '../pages/Category';
+import { renderWithQuery, createTestQueryClient } from './queryTestUtils';
 
 vi.mock('../services/api', () => ({
   getProducts: vi.fn(),
@@ -69,12 +70,17 @@ const tree = () => (
   </>
 );
 
+// These tests assert on the request each filter / page state sends. They use a client with
+// staleTime 0 so that going back to a state already visited sends the request again; with the
+// production default it would be served from the cache and there would be nothing to assert on.
+// Caching itself is tested in CategoryQueryCache.test.jsx.
 const renderCategory = ({ entries = ['/category'], index, fakeTimers = false } = {}) => {
   const user = userEvent.setup(fakeTimers ? { advanceTimers: vi.advanceTimersByTime } : {});
-  const utils = render(
+  const utils = renderWithQuery(
     <MemoryRouter initialEntries={entries} initialIndex={index ?? entries.length - 1}>
       {tree()}
     </MemoryRouter>,
+    { client: createTestQueryClient({ staleTime: 0 }) },
   );
   return { user, ...utils };
 };

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
 import Category from '../pages/Category';
+import { renderWithQuery, createTestQueryClient } from './queryTestUtils';
 
 // ─── Mock: API layer ──────────────────────────────────────────────────────────
 vi.mock('../services/api', () => ({
@@ -73,14 +74,17 @@ const defaultMeta = () => {
 };
 
 // ─── Render helper ────────────────────────────────────────────────────────────
-const renderCategory = (initialSearch = '') => {
+// Most tests here assert on the request each state sends, so the default client has staleTime 0
+// (returning to a visited state re-requests it). Caching is tested in CategoryQueryCache.test.jsx.
+const renderCategory = (initialSearch = '', { client = createTestQueryClient({ staleTime: 0 }) } = {}) => {
   const user = userEvent.setup();
-  render(
+  renderWithQuery(
     <MemoryRouter initialEntries={[`/category${initialSearch}`]}>
       <Category />
-    </MemoryRouter>
+    </MemoryRouter>,
+    { client },
   );
-  return { user };
+  return { user, client };
 };
 
 // ─── Test suite ───────────────────────────────────────────────────────────────

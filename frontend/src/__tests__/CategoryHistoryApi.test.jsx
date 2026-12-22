@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Category from '../pages/Category';
+import { renderWithQuery, createTestQueryClient } from './queryTestUtils';
 
 // The other URL tests use MemoryRouter, which SIMULATES history. This file
 // runs the page under BrowserRouter against jsdom's real History API, so the
@@ -30,17 +31,22 @@ const PRODUCT = {
   discount_percent: 0, thumbnail_url: '/img/t.webp', images: [], category: { name: 'Skincare' },
 };
 
+// These tests assert on the request each filter / page state sends. They use a client with
+// staleTime 0 so that going back to a state already visited sends the request again; with the
+// production default it would be served from the cache and there would be nothing to assert on.
+// Caching itself is tested in CategoryQueryCache.test.jsx.
 const renderAt = (urlPath) => {
   window.history.replaceState({}, '', urlPath);
   const user = userEvent.setup();
-  render(
+  const { client } = renderWithQuery(
     <BrowserRouter>
       <Routes>
         <Route path="/category" element={<Category />} />
       </Routes>
     </BrowserRouter>,
+    { client: createTestQueryClient({ staleTime: 0 }) },
   );
-  return { user };
+  return { user, client };
 };
 
 const params = () => new URLSearchParams(window.location.search);

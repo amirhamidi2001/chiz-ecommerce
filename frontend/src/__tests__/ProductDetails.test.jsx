@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 
 import ProductDetails from '../pages/ProductDetails';
+import { renderWithQuery, createTestQueryClient } from './queryTestUtils';
+import { queryKeys } from '../queries/queryKeys';
+import { retryTransientErrors } from '../queries/queryClient';
 import * as api from '../services/api';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -126,7 +129,7 @@ const MOCK_FBT = [
  * param, matching the route that would exist in App.jsx.
  */
 const renderProductDetails = (slug = 'test-widget-pro') =>
-  render(
+  renderWithQuery(
     <MemoryRouter initialEntries={[`/product/${slug}`]}>
       <Routes>
         <Route path="/product/:slug" element={<ProductDetails />} />
@@ -179,16 +182,16 @@ describe('ProductDetails', () => {
   // ── Loading ────────────────────────────────────────────────────────────────
 
   describe('loading', () => {
-    it('shows a loading spinner before data resolves', () => {
+    it('shows the page skeleton before data resolves', () => {
       // Never resolves during this test
       api.getProductDetails.mockReturnValue(new Promise(() => { }));
       api.getRelatedProducts.mockReturnValue(new Promise(() => { }));
 
       renderProductDetails();
 
-      // The spinner is the only content rendered in the loading branch
-      const spinner = document.querySelector('.animate-spin');
-      expect(spinner).toBeInTheDocument();
+      // The skeleton (same one App.jsx shows while the page chunk downloads) is the only
+      // content rendered in the loading branch
+      expect(screen.getByTestId('product-details-skeleton')).toBeInTheDocument();
 
       // Product name must NOT yet appear
       expect(screen.queryByText('Test Widget Pro')).not.toBeInTheDocument();
@@ -1497,5 +1500,254 @@ describe('analytics: view_item', () => {
     expect(window.plausible.mock.calls).toEqual([['view_item', {
       props: { product_id: 42, product_name: 'Test Widget Pro', category: 'Widgets', price: 499_900 },
     }]]);
+  });
+});
+
+
+// ─── React Query: caching, independence, recovery (Task 29.1.2.2) ──────────────
+// Two products and a navigation bar that stays mounted, so a test can move between them the
+// way a customer does (link clicks, no reload) and watch what is and is not requested again.
+// The default client has the production staleTime (1 minute); a test that needs staleness passes
+// its own.
+describe('ProductDetails: data fetching with React Query', () => {
+  const NAMES = { 'product-a': 'Alpha Serum', 'product-b': 'Beta Cream' };
+  const IDS = { 'product-a': 1, 'product-b': 2 };
+  const makeProduct = (slug) => ({ ...MOCK_PRODUCT, id: IDS[slug], slug, name: NAMES[slug] });
+  const slugsRequested = (fn) => fn.mock.calls.map(([slug]) => slug);
+
+  const renderWithNav = ({ client, slug = 'product-a' } = {}) =>
+    renderWithQuery(
+      <MemoryRouter initialEntries={[`/product/${slug}`]}>
+        <nav>
+          <Link to="/product/product-a">go-a</Link>
+          <Link to="/product/product-b">go-b</Link>
+        </nav>
+        <Routes>
+          <Route path="/product/:slug" element={<ProductDetails />} />
+          <Route path="/cart" element={<div>Cart Page</div>} />
+          <Route path="/category" element={<div>Category Page</div>} />
+        </Routes>
+      </MemoryRouter>,
+      client ? { client } : {},
+    );
+  const heading = (name) => screen.findByRole('heading', { name });
+
+  beforeEach(() => {
+    window.plausible = vi.fn();
+    api.getProductDetails.mockImplementation((slug) => resolveWith(makeProduct(slug)));
+    api.getRelatedProducts.mockImplementation(() => resolveWith([]));
+    api.getFrequentlyBoughtTogether.mockImplementation(() => resolveWith([]));
+  });
+  afterEach(() => { delete window.plausible; });
+
+  describe('caching', () => {
+    it('goes A -> B -> back to A within the cache window WITHOUT requesting A again', async () => {
+      const user = userEvent.setup();
+      renderWithNav();
+
+      expect(await heading('Alpha Serum')).toBeInTheDocument();
+      await user.click(screen.getByText('go-b'));
+      expect(await heading('Beta Cream')).toBeInTheDocument();
+      await user.click(screen.getByText('go-a'));
+
+      // Alpha is back at once: straight from the cache, no skeleton in between.
+      expect(screen.queryByTestId('product-details-skeleton')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Alpha Serum' })).toBeInTheDocument();
+
+      // The mocked API was asked for A ONCE, however many times it was visited.
+      expect(slugsRequested(api.getProductDetails)).toEqual(['product-a', 'product-b']);
+      // ...and the two optional sections are cached per product the same way.
+      expect(slugsRequested(api.getRelatedProducts)).toEqual(['product-a', 'product-b']);
+      expect(slugsRequested(api.getFrequentlyBoughtTogether)).toEqual(['product-a', 'product-b']);
+    });
+
+    it('shows cached data at once but refreshes it in the background once it is stale', async () => {
+      const user = userEvent.setup();
+      renderWithNav({ client: createTestQueryClient({ staleTime: 0 }) });
+
+      await heading('Alpha Serum');
+      await user.click(screen.getByText('go-b'));
+      await heading('Beta Cream');
+      await user.click(screen.getByText('go-a'));
+
+      // On screen immediately from the cache...
+      expect(screen.queryByTestId('product-details-skeleton')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Alpha Serum' })).toBeInTheDocument();
+      // ...and requested again behind it, because with staleTime 0 it counts as stale.
+      await waitFor(() =>
+        expect(slugsRequested(api.getProductDetails).filter((s) => s === 'product-a')).toHaveLength(2),
+      );
+    });
+
+    it('counts coming back to a cached product as a view (analytics and recently viewed)', async () => {
+      const user = userEvent.setup();
+      renderWithNav();
+
+      await heading('Alpha Serum');
+      await user.click(screen.getByText('go-b'));
+      await heading('Beta Cream');
+      await user.click(screen.getByText('go-a'));
+      await heading('Alpha Serum');
+
+      const viewed = window.plausible.mock.calls.map(([event, { props }]) => [event, props.product_id]);
+      expect(viewed).toEqual([['view_item', 1], ['view_item', 2], ['view_item', 1]]);
+    });
+
+    it('starts each product at its defaults: quantity 1, Overview tab', async () => {
+      const user = userEvent.setup();
+      renderWithNav();
+
+      const qty = await screen.findByRole('spinbutton');
+      const [, increase] = within(qty.closest('div')).getAllByRole('button');
+      await user.click(increase);
+      await user.click(screen.getByRole('button', { name: /^reviews/i }));
+      expect(qty).toHaveValue(2);
+
+      await user.click(screen.getByText('go-b'));
+      await heading('Beta Cream');
+      expect(screen.getByRole('spinbutton')).toHaveValue(1);
+      expect(screen.queryByRole('heading', { name: /write a review/i })).not.toBeInTheDocument();
+
+      // Going back to A (served from the cache) starts it fresh too, as the old effect did.
+      await user.click(screen.getByText('go-a'));
+      await heading('Alpha Serum');
+      expect(screen.getByRole('spinbutton')).toHaveValue(1);
+    });
+  });
+
+  describe('loading and error states', () => {
+    it('renders the product once the query resolves', async () => {
+      renderWithNav();
+      expect(await heading('Alpha Serum')).toBeInTheDocument();
+      expect(screen.queryByTestId('product-details-skeleton')).not.toBeInTheDocument();
+    });
+
+    it('shows the skeleton while the product query is pending, and nothing from the product', async () => {
+      api.getProductDetails.mockReturnValue(new Promise(() => {}));
+      renderWithNav();
+      expect(screen.getByTestId('product-details-skeleton')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Alpha Serum' })).not.toBeInTheDocument();
+    });
+
+    it('shows the error page when the product query fails', async () => {
+      api.getProductDetails.mockReturnValue(rejectWith(500));
+      renderWithNav();
+      expect(await screen.findByText('Failed to load product. Please try again.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Go Back' })).toBeInTheDocument();
+      expect(screen.queryByTestId('product-details-skeleton')).not.toBeInTheDocument();
+    });
+
+    it('a 404 is shown at once and is NOT retried (the app default retries other failures once)', async () => {
+      api.getProductDetails.mockReturnValue(rejectWith(404));
+      renderWithNav({ client: createTestQueryClient({ retry: retryTransientErrors }) });
+
+      // The default findBy timeout is 1 s, the same as the retry delay: a retry would miss it.
+      expect(await screen.findByText('Product not found.')).toBeInTheDocument();
+      expect(api.getProductDetails).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps showing the product when a BACKGROUND refresh fails, instead of an error page', async () => {
+      let alphaRequests = 0;
+      api.getProductDetails.mockImplementation((slug) =>
+        slug === 'product-a' && ++alphaRequests === 2
+          ? rejectWith(500)
+          : resolveWith(makeProduct(slug)),
+      );
+      const user = userEvent.setup();
+      const { client } = renderWithNav({ client: createTestQueryClient({ staleTime: 0 }) });
+
+      await heading('Alpha Serum');
+      await user.click(screen.getByText('go-b'));
+      await heading('Beta Cream');
+      await user.click(screen.getByText('go-a')); // refresh of A is requested, and fails
+
+      await waitFor(() =>
+        expect(client.getQueryState(queryKeys.products.detail('product-a')).status).toBe('error'),
+      );
+      expect(screen.getByRole('heading', { name: 'Alpha Serum' })).toBeInTheDocument();
+      expect(screen.queryByText(/failed to load product/i)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('related products and "customers also bought" fail independently', () => {
+    it('related fails: its section is absent, "also bought" and the product still render', async () => {
+      api.getRelatedProducts.mockReturnValue(rejectWith(500));
+      api.getFrequentlyBoughtTogether.mockReturnValue(resolveWith(MOCK_FBT));
+      renderWithNav();
+
+      expect(await heading('Alpha Serum')).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: /customers also bought/i })).toBeInTheDocument();
+      expect(screen.getByText('Bought Together X')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /related products/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/failed to load product/i)).not.toBeInTheDocument();
+    });
+
+    it('both fail: neither section shows and the product page is untouched', async () => {
+      api.getRelatedProducts.mockReturnValue(rejectWith(500));
+      api.getFrequentlyBoughtTogether.mockReturnValue(rejectWith(503));
+      const { client } = renderWithNav();
+
+      expect(await heading('Alpha Serum')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(client.getQueryState(queryKeys.products.related('product-a')).status).toBe('error');
+        expect(client.getQueryState(queryKeys.products.frequentlyBoughtTogether('product-a')).status).toBe('error');
+      });
+      expect(screen.queryByRole('heading', { name: /related products/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /customers also bought/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Alpha Serum' })).toBeInTheDocument();
+    });
+
+    it('does not hold the product back: it renders while the sections are still loading', async () => {
+      api.getRelatedProducts.mockReturnValue(new Promise(() => {}));
+      api.getFrequentlyBoughtTogether.mockReturnValue(new Promise(() => {}));
+      renderWithNav();
+      expect(await heading('Alpha Serum')).toBeInTheDocument();
+      expect(screen.queryByTestId('product-details-skeleton')).not.toBeInTheDocument();
+    });
+
+    it('requests all three at once (parallel), not one after another', async () => {
+      api.getProductDetails.mockReturnValue(new Promise(() => {}));
+      api.getRelatedProducts.mockReturnValue(new Promise(() => {}));
+      api.getFrequentlyBoughtTogether.mockReturnValue(new Promise(() => {}));
+      renderWithNav();
+      // All three are in flight before ANY has answered.
+      expect(api.getProductDetails).toHaveBeenCalledTimes(1);
+      expect(api.getRelatedProducts).toHaveBeenCalledTimes(1);
+      expect(api.getFrequentlyBoughtTogether).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('posting a review', () => {
+    it('writes the review into the cached product: it shows, is not a second view, and survives navigation', async () => {
+      const newReview = {
+        id: 900, name: 'Sara', rating: 5, headline: 'Lovely', comment: 'Would buy again',
+        created_at: '2026-12-01T10:00:00Z',
+      };
+      api.createReview.mockResolvedValue({ data: newReview });
+      const user = userEvent.setup();
+      const { client } = renderWithNav();
+
+      await heading('Alpha Serum');
+      await user.click(screen.getByRole('button', { name: /^reviews/i }));
+      await user.click(screen.getByRole('button', { name: '5 stars' }));
+      await user.type(screen.getByPlaceholderText(/what did you think about this product/i), 'Would buy again');
+      await user.click(screen.getByRole('button', { name: /submit review/i }));
+
+      expect(await screen.findByText('Your review has been posted!')).toBeInTheDocument();
+      const cached = client.getQueryData(queryKeys.products.detail('product-a'));
+      expect(cached.reviews[0]).toEqual(newReview);
+      expect(cached.reviews_count).toBe(MOCK_PRODUCT.reviews_count + 1);
+      expect(screen.getByText('Would buy again', { selector: 'p' })).toBeInTheDocument();
+      // Changing the product object is not another view of it.
+      expect(window.plausible).toHaveBeenCalledTimes(1);
+
+      // Away and back: still there, from the cache, with no new request for A.
+      await user.click(screen.getByText('go-b'));
+      await heading('Beta Cream');
+      await user.click(screen.getByText('go-a'));
+      await user.click(screen.getByRole('button', { name: /^reviews/i }));
+      expect(screen.getByText('Would buy again', { selector: 'p' })).toBeInTheDocument();
+      expect(slugsRequested(api.getProductDetails).filter((s) => s === 'product-a')).toHaveLength(1);
+    });
   });
 });

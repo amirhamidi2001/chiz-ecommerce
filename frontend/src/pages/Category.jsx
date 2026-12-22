@@ -1,5 +1,7 @@
 // src/pages/Category.jsx
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { queryKeys } from '../queries/queryKeys';
 import { FlashSaleBadge, FlashSalePrice } from '../components/FlashSalePrice';
 import { isOnFlashSale } from '../utils/flashSale';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -35,13 +37,7 @@ import ResponsiveImage from '../components/ResponsiveImage';
 import { productThumbSources } from '../utils/productImages';
 import { SIZES_CATEGORY_GRID, SIZES_THUMB_128 } from '../constants/imageSizes';
 import { loadingForIndex } from '../constants/imageLoading';
-
-// ─── Loading Spinner ────────────────────────────────────────────────────────
-const Spinner = () => (
-  <div className="flex justify-center items-center py-20">
-    <div className="w-10 h-10 border-4 border-teal-600 border-t-transparent rounded-full animate-spin"></div>
-  </div>
-);
+import { ProductGridSkeleton } from '../components/skeletons/ProductListSkeleton';
 
 // ─── Error State ────────────────────────────────────────────────────────────
 const ErrorState = ({ message, onRetry }) => (
@@ -438,6 +434,9 @@ const CosmeticFilterSection = ({ title, children }) => (
   </div>
 );
 
+// The sidebar endpoints answer with a plain array or a paginated {results}.
+const toList = (data) => (Array.isArray(data) ? data : data?.results || []);
+
 // ─── Main Category Page ───────────────────────────────────────────────────────
 const Category = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -475,44 +474,36 @@ const Category = () => {
     setSearchDraft({ text: filters.search, synced: filters.search });
   }
 
-  // ── Data state ──────────────────────────────────────────────────────────────
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [brands, setBrands] = useState([]);
-  const [colors, setColors] = useState([]);
-  const [pagination, setPagination] = useState({ count: 0, total_pages: 1 });
-
-  // ── Loading / error ─────────────────────────────────────────────────────────
-  const [loadingProducts, setLoadingProducts] = useState(false);
-  const [loadingMeta, setLoadingMeta] = useState(true);
-  const [error, setError] = useState(null);
+  // ── Sidebar data ────────────────────────────────────────────────────────────
+  // The same for every visitor and shared with other pages through the query cache, so it is
+  // fetched once (not on every visit to this page). Each is its own query: if one fails its
+  // sidebar section is simply empty and the others still load.
+  const categoriesQuery = useQuery({
+    queryKey: queryKeys.categories.all,
+    queryFn: () => getCategories().then((res) => toList(res.data)),
+  });
+  const brandsQuery = useQuery({
+    queryKey: queryKeys.brands.list(),
+    queryFn: () => getBrands().then((res) => toList(res.data)),
+  });
+  const colorsQuery = useQuery({
+    queryKey: queryKeys.colors.all,
+    queryFn: () => getColors().then((res) => toList(res.data)),
+  });
+  const categories = categoriesQuery.data ?? [];
+  const brands = brandsQuery.data ?? [];
+  const colors = colorsQuery.data ?? [];
+  const loadingMeta = categoriesQuery.isPending || brandsQuery.isPending || colorsQuery.isPending;
+  const metaError = categoriesQuery.error || brandsQuery.error || colorsQuery.error;
+  useEffect(() => {
+    if (metaError) console.error('Failed to load sidebar data:', metaError);
+  }, [metaError]);
 
   // ── Toast ───────────────────────────────────────────────────────────────────
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => setToast({ message, type });
   const hideToast = () => setToast(null);
 
-
-  // ── Fetch sidebar meta once ─────────────────────────────────────────────────
-  useEffect(() => {
-    const fetchMeta = async () => {
-      try {
-        const [catRes, brandRes, colorRes] = await Promise.all([
-          getCategories(),
-          getBrands(),
-          getColors(),
-        ]);
-        setCategories(Array.isArray(catRes.data) ? catRes.data : catRes.data.results || []);
-        setBrands(Array.isArray(brandRes.data) ? brandRes.data : brandRes.data.results || []);
-        setColors(Array.isArray(colorRes.data) ? colorRes.data : colorRes.data.results || []);
-      } catch (err) {
-        console.error('Failed to load sidebar data:', err);
-      } finally {
-        setLoadingMeta(false);
-      }
-    };
-    fetchMeta();
-  }, []);
 
   // ── Writing filters back to the URL ─────────────────────────────────────────
   // Filter / sort changes REPLACE the current history entry: ticking five
@@ -540,35 +531,41 @@ const Category = () => {
 
   const facetCounts = useFacetCounts(filterParams);
 
-  const fetchProducts = useCallback(async () => {
-    setLoadingProducts(true);
-    setError(null);
-    try {
-      const res = await getProducts({
-        page: currentPage,
-        page_size: itemsPerPage,
-        ordering: sortBy,
-        ...filterParams,
-      });
-      const data = res.data;
-      setProducts(data.results || []);
-      setPagination({ count: data.count, total_pages: data.total_pages });
-    } catch (err) {
-      if (err.response?.status === 404 && currentPage > 1) {
-        // A shared / bookmarked link can point past the last page (the
-        // catalogue shrank, or fewer results fit): show page 1 instead of an error.
-        updateParams({ page: null }, { keepPage: true });
-        return;
-      }
-      setError(err.message || 'Failed to load products');
-    } finally {
-      setLoadingProducts(false);
-    }
-  }, [currentPage, itemsPerPage, sortBy, filterParams, updateParams]);
+  // ── The product list ────────────────────────────────────────────────────────
+  // The key holds EVERY param the request sends (page, size, sort and all filters), so each
+  // distinct combination is its own cache entry: ticking a filter on, off and on again within the
+  // cache window serves the second "on" from the cache, with no request.
+  const listParams = useMemo(
+    () => ({ page: currentPage, page_size: itemsPerPage, ordering: sortBy, ...filterParams }),
+    [currentPage, itemsPerPage, sortBy, filterParams],
+  );
+  const productsQuery = useQuery({
+    queryKey: queryKeys.products.list(listParams),
+    queryFn: () => getProducts(listParams).then((res) => res.data),
+  });
+  const productsData = productsQuery.data;
+  const products = productsData?.results || [];
+  const pagination = {
+    count: productsData?.count ?? 0,
+    total_pages: productsData?.total_pages ?? 1,
+  };
 
+  // A shared / bookmarked link can point past the last page (the catalogue shrank, or fewer
+  // results fit): show page 1 instead of an error.
+  const pageOverflow =
+    productsQuery.isError && productsQuery.error?.response?.status === 404 && currentPage > 1;
   useEffect(() => {
-    fetchProducts();
-  }, [fetchProducts]);
+    if (pageOverflow) updateParams({ page: null }, { keepPage: true });
+  }, [pageOverflow, updateParams]);
+
+  // Skeleton while there is no data yet (isPending, not isLoading: rule 8 in queries/queryKeys.js),
+  // and during the page-1 redirect above. The error screen is for a failure with nothing to
+  // show (rule 9): a failed background refetch keeps the products already on screen.
+  const loadingProducts = productsQuery.isPending || pageOverflow;
+  const error =
+    productsQuery.isError && !productsData && !pageOverflow
+      ? productsQuery.error?.message || 'Failed to load products'
+      : null;
 
   // ── Handlers ────────────────────────────────────────────────────────────────
   const toggleColor = (name) => updateParams({ color: toggleListParam(selectedColors, name) });
@@ -632,7 +629,7 @@ const Category = () => {
     if (applyParamUpdates(searchParams, updates).toString() === searchParams.toString()) {
       // Nothing to clear, so the URL won't change. The empty-state "Clear
       // Filters" button has always doubled as a refresh; keep that.
-      fetchProducts();
+      productsQuery.refetch();
       return;
     }
     updateParams(updates);
@@ -918,9 +915,9 @@ const Category = () => {
 
               {/* Product Grid / List / Loading / Empty / Error */}
               {loadingProducts ? (
-                <Spinner />
+                <ProductGridSkeleton />
               ) : error ? (
-                <ErrorState message={error} onRetry={fetchProducts} />
+                <ErrorState message={error} onRetry={() => productsQuery.refetch()} />
               ) : products.length === 0 ? (
                 <EmptyState onClear={clearAllFilters} />
               ) : viewMode === 'grid' ? (

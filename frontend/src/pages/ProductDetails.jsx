@@ -1,9 +1,11 @@
 // src/pages/ProductDetails.jsx
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { getProductDetails, getRelatedProducts, getFrequentlyBoughtTogether, createReview, subscribeStockAlert, parseErrors, isAuthenticated } from '../services/api';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
+import { queryKeys } from '../queries/queryKeys';
 import { STORE_NAME } from '../constants/store';
 import Seo from '../components/Seo';
 import {
@@ -18,6 +20,7 @@ import { trackViewItem } from '../utils/analytics';
 import { formatToman } from '../utils/money';
 import { formatRating, formatReviewCount } from '../utils/numerals';
 import ResponsiveImage from '../components/ResponsiveImage';
+import ProductDetailsSkeleton from '../components/skeletons/ProductDetailsSkeleton';
 import { productThumbSources } from '../utils/productImages';
 import {
   SIZES_PDP_HERO,
@@ -42,12 +45,17 @@ const thumbnailImage = (product) => ({
   large: product.thumbnail_large_url,
 });
 
-// ─── Spinner ──────────────────────────────────────────────────────────────────
-const Spinner = () => (
-  <div className="flex justify-center items-center py-32">
-    <div className="w-12 h-12 border-4 border-teal-600 border-t-transparent rounded-full animate-spin" />
-  </div>
-);
+// The hero image a product opens with: the product thumbnail, else the first gallery image,
+// else the placeholder (each as an entry that carries its size variants).
+const initialImage = (product) =>
+  product.thumbnail_url
+    ? thumbnailImage(product)
+    : product.images?.length
+      ? galleryImage(product.images[0])
+      : thumbnailImage(product);
+
+// Related / "bought together" endpoints answer with a plain array or a paginated {results}.
+const toList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
 // ─── Star renderer ─────────────────────────────────────────────────────────────
 const Stars = ({ rating, size = 'text-base' }) => {
@@ -450,26 +458,26 @@ const NotifyMeButton = ({ variantId }) => {
   );
 };
 
-// ─── Main Component ────────────────────────────────────────────────────────────
-const ProductDetails = () => {
-  const { slug } = useParams();
+// ─── Product view ──────────────────────────────────────────────────────────────
+// Everything that belongs to WHICH product is on screen lives here: the selected image and
+// colour, the quantity, the open tab. The page component below renders this with key={slug}, so
+// moving to another product mounts a fresh view and all of it starts over (what the old
+// fetch effect did by hand with setQuantity(1), setActiveTab('overview'), ... on every slug change).
+const ProductDetailsView = ({ slug, product, relatedProducts, frequentlyBoughtTogether }) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { addToCart } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
 
-  const [product, setProduct] = useState(null);
-  const [relatedProducts, setRelatedProducts] = useState([]);
-  const [frequentlyBoughtTogether, setFrequentlyBoughtTogether] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
   // Gallery state
-  const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedImage, setSelectedImage] = useState(() => initialImage(product));
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // UI state
   const [quantity, setQuantity] = useState(1);
-  const [selectedColor, setSelectedColor] = useState(null);
+  const [selectedColor, setSelectedColor] = useState(
+    () => (product.colors?.length ? product.colors[0].color : null),
+  );
   const [activeTab, setActiveTab] = useState('overview');
 
   // Action states
@@ -481,106 +489,45 @@ const ProductDetails = () => {
   const showToast = (message, type = 'success') => setToast({ message, type });
   const hideToast = useCallback(() => setToast(null), []);
 
-  const productInWishlist = product ? isInWishlist(product.id) : false;
+  const productInWishlist = isInWishlist(product.id);
 
   const handleToggleWishlist = async () => {
-    if (!product) return;
     setWishlistToggling(true);
     const result = await toggleWishlist(product.id);
     setWishlistToggling(false);
     showToast(result.message, result.success ? 'success' : 'error');
   };
 
-  // ── Fetch product ──────────────────────────────────────────────────────────
+  // ── Recently viewed + analytics: once per visit to a product ───────────────
+  // Runs when this view mounts, so it also runs when a product is served from the cache
+  // (going back to a product is a view). The ref keeps it to ONE run per mount: the product
+  // object changes when a review is added, which is not another view, and under StrictMode
+  // (dev) effects run twice. Neither call throws (storage errors are swallowed inside).
+  const trackedProductId = useRef(null);
   useEffect(() => {
-    if (!slug) return;
-    const fetchData = async () => {
-      setLoading(true);
-      setError(null);
-      setQuantity(1);
-      setActiveTab('overview');
-      try {
-        const [productRes, relatedRes, fbtRes] = await Promise.all([
-          getProductDetails(slug),
-          getRelatedProducts(slug).catch(() => ({ data: [] })),
-          getFrequentlyBoughtTogether(slug).catch(() => ({ data: [] })),
-        ]);
-        const data = productRes.data;
-        setProduct(data);
-        // Only after the product actually loaded, so name/thumbnail/price are real.
-        // Never throws (storage errors are swallowed inside the util).
-        addRecentlyViewed(data);
-        trackViewItem(data);
-        setRelatedProducts(
-          Array.isArray(relatedRes.data) ? relatedRes.data : relatedRes.data.results || [],
-        );
-        setFrequentlyBoughtTogether(
-          Array.isArray(fbtRes.data) ? fbtRes.data : fbtRes.data?.results || [],
-        );
-
-        // Same precedence as before (product thumbnail, else first gallery
-        // image, else placeholder) — now as an entry that carries its variants.
-        const firstImage = data.thumbnail_url
-          ? thumbnailImage(data)
-          : data.images?.length
-            ? galleryImage(data.images[0])
-            : thumbnailImage(data);
-        setSelectedImage(firstImage);
-        setCurrentIndex(0);
-
-        if (data.colors?.length) setSelectedColor(data.colors[0].color);
-      } catch (err) {
-        setError(
-          err.response?.status === 404
-            ? 'Product not found.'
-            : 'Failed to load product. Please try again.',
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [slug]);
+    if (trackedProductId.current === product.id) return;
+    trackedProductId.current = product.id;
+    addRecentlyViewed(product);
+    trackViewItem(product);
+  }, [product]);
 
   // ── Review submission callback ─────────────────────────────────────────────
   /**
-   * Called by AddReviewForm on success with the newly created review object.
-   * Prepends the review and increments the counter; no re-fetch needed.
+   * Called by AddReviewForm on success with the newly created review object. Writes it into the
+   * cached product (prepends the review, bumps the counter); no re-fetch needed. Because it is
+   * the cache that changes, the new review also survives navigating away and back.
    */
   const handleReviewAdded = useCallback((newReview) => {
-    setProduct((prev) => ({
-      ...prev,
-      reviews: [newReview, ...(prev.reviews || [])],
-      reviews_count: (prev.reviews_count || 0) + 1,
-    }));
-    showToast('Your review has been posted!', 'success');
-    setActiveTab('reviews');
-  }, []);
-
-  // ── Early returns ──────────────────────────────────────────────────────────
-  if (loading) return <Spinner />;
-
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-        <i className="bi bi-exclamation-triangle text-6xl text-red-400 mb-4" />
-        <h2 className="text-2xl font-bold text-gray-700 mb-3">{error}</h2>
-        <div className="flex gap-3">
-          <button
-            onClick={() => navigate(-1)}
-            className="border border-gray-300 px-5 py-2 rounded-lg hover:bg-gray-50"
-          >
-            Go Back
-          </button>
-          <Link to="/category" className="bg-teal-600 text-white px-5 py-2 rounded-lg hover:bg-teal-700">
-            Browse Products
-          </Link>
-        </div>
-      </div>
+    queryClient.setQueryData(queryKeys.products.detail(slug), (prev) =>
+      prev && {
+        ...prev,
+        reviews: [newReview, ...(prev.reviews || [])],
+        reviews_count: (prev.reviews_count || 0) + 1,
+      },
     );
-  }
-
-  if (!product) return null;
+    setToast({ message: 'Your review has been posted!', type: 'success' });
+    setActiveTab('reviews');
+  }, [queryClient, slug]);
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const allImages = product.images?.length
@@ -659,8 +606,8 @@ const ProductDetails = () => {
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <>
-      {/* Product data is loaded by this point (loading/error/!product return early above), so
-          the title/description are real; while loading, the sitewide default stays in place. */}
+      {/* The page component only renders this view once the product has loaded, so the
+          title/description are real; while loading, the sitewide default stays in place. */}
       <Seo
         title={buildProductTitle(product)}
         description={buildProductMetaDescription(product)}
@@ -1327,6 +1274,80 @@ const ProductDetails = () => {
         </div>
       </section>
     </>
+  );
+};
+
+// ─── Page ──────────────────────────────────────────────────────────────────────
+// Fetches the product plus its two optional sections and picks what to show. The three are
+// independent queries (so they run in parallel, are cached per slug, and fail separately).
+const ProductDetails = () => {
+  const { slug } = useParams();
+  const navigate = useNavigate();
+
+  // The bare /product-details route has no slug: nothing to fetch, so the query stays pending
+  // and the page stays on the skeleton (as it always did).
+  const enabled = Boolean(slug);
+
+  const productQuery = useQuery({
+    queryKey: queryKeys.products.detail(slug),
+    queryFn: () => getProductDetails(slug).then((res) => res.data),
+    enabled,
+  });
+  // Optional sections. Each is its OWN query and the page reads only its OWN state: when one
+  // fails (or is still loading) it has no data, the section is not rendered, and nothing else
+  // on the page is affected. (Cached data survives a failed background refetch, so a section
+  // that has loaded once stays.)
+  const relatedQuery = useQuery({
+    queryKey: queryKeys.products.related(slug),
+    queryFn: () => getRelatedProducts(slug).then((res) => toList(res.data)),
+    enabled,
+  });
+  const frequentlyBoughtTogetherQuery = useQuery({
+    queryKey: queryKeys.products.frequentlyBoughtTogether(slug),
+    queryFn: () => getFrequentlyBoughtTogether(slug).then((res) => toList(res.data)),
+    enabled,
+  });
+
+  const product = productQuery.data;
+
+  // isPending (no data yet), not isLoading: see rule 8 in queries/queryKeys.js.
+  if (productQuery.isPending) return <ProductDetailsSkeleton />;
+
+  // isError && !product: a failed background refetch must not replace a page that has data.
+  if (productQuery.isError && !product) {
+    const message =
+      productQuery.error?.response?.status === 404
+        ? 'Product not found.'
+        : 'Failed to load product. Please try again.';
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
+        <i className="bi bi-exclamation-triangle text-6xl text-red-400 mb-4" />
+        <h2 className="text-2xl font-bold text-gray-700 mb-3">{message}</h2>
+        <div className="flex gap-3">
+          <button
+            onClick={() => navigate(-1)}
+            className="border border-gray-300 px-5 py-2 rounded-lg hover:bg-gray-50"
+          >
+            Go Back
+          </button>
+          <Link to="/category" className="bg-teal-600 text-white px-5 py-2 rounded-lg hover:bg-teal-700">
+            Browse Products
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!product) return null;
+
+  return (
+    <ProductDetailsView
+      key={slug}
+      slug={slug}
+      product={product}
+      relatedProducts={relatedQuery.data ?? []}
+      frequentlyBoughtTogether={frequentlyBoughtTogetherQuery.data ?? []}
+    />
   );
 };
 

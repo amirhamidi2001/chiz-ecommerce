@@ -1,6 +1,10 @@
 // src/App.jsx
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient as defaultQueryClient } from './queries/queryClient';
+import QueryDevtools from './queries/QueryDevtools';
 
 // ─── Context providers ────────────────────────────────────────────────────
 import { AuthProvider } from './context/AuthContext';
@@ -14,53 +18,59 @@ import Footer from './components/Footer';
 import ChatWidget from './components/ChatWidget';
 import DefaultSeo from './components/DefaultSeo';
 import SeoProvider from './context/SeoProvider';
+import PageLoadingFallback from './components/PageLoadingFallback';
+import ProductListSkeleton from './components/skeletons/ProductListSkeleton';
+import ProductDetailsSkeleton from './components/skeletons/ProductDetailsSkeleton';
 
 // ─── Admin layout ─────────────────────────────────────────────────────────
-import AdminLayout from './components/admin/AdminLayout';
+// Lazy on purpose: it only renders under /admin, and vite.config.js groups everything under
+// components/admin/ into the 'admin' chunk. A static import here would make the entry bundle
+// import that whole chunk, shipping the admin panel to every storefront visitor.
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout'));
 
-// ─── Admin pages ──────────────────────────────────────────────────────────
-import AdminDashboard from './pages/admin/AdminDashboard';
-import AdminAnalytics from './pages/admin/AdminAnalytics';
-import AdminOrders from './pages/admin/AdminOrders';
-import AdminProducts from './pages/admin/AdminProducts';
-import AdminCategories from './pages/admin/AdminCategories';
-import AdminBrands from './pages/admin/AdminBrands';
-import AdminCoupons from './pages/admin/AdminCoupons';
-import AdminUsers from './pages/admin/AdminUsers';
-import AdminReviews from './pages/admin/AdminReviews';
-import AdminMessages from './pages/admin/AdminMessages';
-import AdminChat from './pages/admin/AdminChat';
-import AdminBlog from './pages/admin/AdminBlog';
+// ─── Admin pages (lazy: each becomes its own chunk, fetched on first visit) ─
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminAnalytics = lazy(() => import('./pages/admin/AdminAnalytics'));
+const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'));
+const AdminProducts = lazy(() => import('./pages/admin/AdminProducts'));
+const AdminCategories = lazy(() => import('./pages/admin/AdminCategories'));
+const AdminBrands = lazy(() => import('./pages/admin/AdminBrands'));
+const AdminCoupons = lazy(() => import('./pages/admin/AdminCoupons'));
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'));
+const AdminReviews = lazy(() => import('./pages/admin/AdminReviews'));
+const AdminMessages = lazy(() => import('./pages/admin/AdminMessages'));
+const AdminChat = lazy(() => import('./pages/admin/AdminChat'));
+const AdminBlog = lazy(() => import('./pages/admin/AdminBlog'));
 
-// ─── Storefront pages ─────────────────────────────────────────────────────
-import Home from './pages/Home';
-import About from './pages/About';
-import Account from './pages/Account';
-import Cart from './pages/Cart';
-import Category from './pages/Category';
-import ChangePassword from './pages/ChangePassword';
-import Checkout from './pages/Checkout';
-import CheckoutFailed from './pages/CheckoutFailed';
-import ConfirmEmail from './pages/ConfirmEmail';
-import Contact from './pages/Contact';
-import Faq from './pages/Faq';
-import ForgotPassword from './pages/ForgotPassword';
-import RegisterRedirect from './components/RegisterRedirect';
-import Login from './pages/Login';
-import NotFound from './pages/NotFound';
-import OrderConfirmation from './pages/OrderConfirmation';
-import PaymentMethods from './pages/PaymentMethods';
-import Privacy from './pages/Privacy';
-import ProductDetails from './pages/ProductDetails';
-import ProductLists from './pages/ProductLists';
-import ResetPassword from './pages/ResetPassword';
-import ReturnPolicy from './pages/ReturnPolicy';
-import SearchResults from './pages/SearchResults';
-import ShippingInfo from './pages/ShippingInfo';
-import Support from './pages/Support';
-import Tos from './pages/Tos';
-import Blog from './pages/Blog';
-import BlogDetails from './pages/BlogDetails';
+// ─── Storefront pages (lazy: one chunk per route) ─────────────────────────
+const Home = lazy(() => import('./pages/Home'));
+const About = lazy(() => import('./pages/About'));
+const Account = lazy(() => import('./pages/Account'));
+const Cart = lazy(() => import('./pages/Cart'));
+const Category = lazy(() => import('./pages/Category'));
+const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const CheckoutFailed = lazy(() => import('./pages/CheckoutFailed'));
+const ConfirmEmail = lazy(() => import('./pages/ConfirmEmail'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Faq = lazy(() => import('./pages/Faq'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const RegisterRedirect = lazy(() => import('./components/RegisterRedirect'));
+const Login = lazy(() => import('./pages/Login'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const OrderConfirmation = lazy(() => import('./pages/OrderConfirmation'));
+const PaymentMethods = lazy(() => import('./pages/PaymentMethods'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const ProductDetails = lazy(() => import('./pages/ProductDetails'));
+const ProductLists = lazy(() => import('./pages/ProductLists'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const ReturnPolicy = lazy(() => import('./pages/ReturnPolicy'));
+const SearchResults = lazy(() => import('./pages/SearchResults'));
+const ShippingInfo = lazy(() => import('./pages/ShippingInfo'));
+const Support = lazy(() => import('./pages/Support'));
+const Tos = lazy(() => import('./pages/Tos'));
+const Blog = lazy(() => import('./pages/Blog'));
+const BlogDetails = lazy(() => import('./pages/BlogDetails'));
 
 // ─── Auth hook ────────────────────────────────────────────────────────────
 import { useAuth } from './context/AuthContext';
@@ -147,8 +157,12 @@ const AnalyticsPageviews = () => {
 // ═════════════════════════════════════════════════════════════════════════
 // App
 // ═════════════════════════════════════════════════════════════════════════
-function App() {
+// `queryClient` is injectable only so tests can render <App /> with a fresh cache; main.jsx renders
+// <App /> with the shared client from queries/queryClient.js.
+function App({ queryClient = defaultQueryClient }) {
   return (
+    // Outermost, so every other provider (and anything they render) can use queries.
+    <QueryClientProvider client={queryClient}>
     <HelmetProvider>
       <SeoProvider>
         <BrowserRouter>
@@ -165,22 +179,48 @@ function App() {
             <NotificationProvider>
             <CartProvider>
               <WishlistProvider>
+                {/* One boundary for every route transition: a lazy page chunk suspends here. */}
+                <Suspense fallback={<PageLoadingFallback />}>
                 <Routes>
 
                   {/* ── Storefront routes (Header + Footer via MainLayout) ──────── */}
+                  {/* /category and the product pages have their own nested <Suspense> with a page-shaped
+                      skeleton (kept inside MainLayout, so the header and footer stay put). Every other
+                      route falls through to the top-level boundary and PageLoadingFallback. */}
                   <Route element={<MainLayout />}>
 
                     {/* Public */}
                     <Route path="/" element={<Home />} />
                     <Route path="/about" element={<About />} />
                     <Route path="/cart" element={<Cart />} />
-                    <Route path="/category" element={<Category />} />
+                    <Route
+                      path="/category"
+                      element={
+                        <Suspense fallback={<ProductListSkeleton />}>
+                          <Category />
+                        </Suspense>
+                      }
+                    />
                     <Route path="/contact" element={<Contact />} />
                     <Route path="/faq" element={<Faq />} />
                     <Route path="/payment-methods" element={<PaymentMethods />} />
                     <Route path="/privacy" element={<Privacy />} />
-                    <Route path="/product-details" element={<ProductDetails />} />
-                    <Route path="/product/:slug" element={<ProductDetails />} />
+                    <Route
+                      path="/product-details"
+                      element={
+                        <Suspense fallback={<ProductDetailsSkeleton />}>
+                          <ProductDetails />
+                        </Suspense>
+                      }
+                    />
+                    <Route
+                      path="/product/:slug"
+                      element={
+                        <Suspense fallback={<ProductDetailsSkeleton />}>
+                          <ProductDetails />
+                        </Suspense>
+                      }
+                    />
                     <Route path="/product-lists" element={<ProductLists />} />
                     <Route path="/return-policy" element={<ReturnPolicy />} />
                     <Route path="/search" element={<SearchResults />} />
@@ -230,6 +270,7 @@ function App() {
                   </Route>
 
                 </Routes>
+                </Suspense>
               </WishlistProvider>
             </CartProvider>
             </NotificationProvider>
@@ -237,6 +278,8 @@ function App() {
         </BrowserRouter>
       </SeoProvider>
     </HelmetProvider>
+    <QueryDevtools />
+    </QueryClientProvider>
   );
 }
 
