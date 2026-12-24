@@ -1,4 +1,4 @@
-import { render, screen, act, waitFor } from "@testing-library/react";
+import { screen, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { AuthProvider, useAuth } from "../context/AuthContext";
 
@@ -17,6 +17,7 @@ vi.mock("../services/api", () => ({
 
 // Pull the mocked references so tests can configure them.
 import { authAPI, setTokens, clearTokens } from "../services/api";
+import { renderWithQuery } from './queryTestUtils';
 
 // ─── localStorage mock ───────────────────────────────────────────────────────
 const localStorageMock = (() => {
@@ -67,7 +68,7 @@ const AuthConsumer = () => {
 const renderAuth = async () => {
   let utils;
   await act(async () => {
-    utils = render(
+    utils = renderWithQuery(
       <AuthProvider>
         <AuthConsumer />
       </AuthProvider>
@@ -102,7 +103,7 @@ describe("Initial state", () => {
 
     let utils;
     act(() => {
-      utils = render(
+      utils = renderWithQuery(
         <AuthProvider>
           <AuthConsumer />
         </AuthProvider>
@@ -267,7 +268,7 @@ describe("login()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <LoginCapture />
         </AuthProvider>
@@ -304,7 +305,7 @@ describe("login()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <ErrorCapture />
         </AuthProvider>
@@ -407,7 +408,7 @@ describe("loginWithOtp()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <LoginWithOtpCapture />
         </AuthProvider>
@@ -441,7 +442,7 @@ describe("loginWithOtp()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <LoginWithOtpCapture />
         </AuthProvider>
@@ -480,7 +481,7 @@ describe("loginWithOtp()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <ErrorCapture />
         </AuthProvider>
@@ -645,7 +646,7 @@ describe("hydrateUser()", () => {
     authAPI.getUser.mockResolvedValueOnce({ data: profile });
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <HydrateCapture />
         </AuthProvider>
@@ -677,7 +678,7 @@ describe("hydrateUser()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <HydrateCapture />
         </AuthProvider>
@@ -779,7 +780,7 @@ describe("updateUser()", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <UpdateWhenNull />
         </AuthProvider>
@@ -862,7 +863,7 @@ describe("useAuth() outside <AuthProvider>", () => {
     // Suppress React's error boundary console noise
     const spy = vi.spyOn(console, "error").mockImplementation(() => { });
 
-    expect(() => render(<Orphan />)).toThrow(
+    expect(() => renderWithQuery(<Orphan />)).toThrow(
       "useAuth must be used inside <AuthProvider>"
     );
 
@@ -925,7 +926,7 @@ describe("Error handling", () => {
     };
 
     await act(async () => {
-      render(
+      renderWithQuery(
         <AuthProvider>
           <ErrorCapture />
         </AuthProvider>

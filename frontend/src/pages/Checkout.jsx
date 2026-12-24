@@ -1,12 +1,15 @@
 // src/pages/Checkout.jsx
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { checkoutSchema, checkoutDefaults } from '../schemas/checkout';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { createOrder, initiatePayment, isAuthenticated, dashboardAPI, getShippingQuote } from '../services/api';
 import AddressPicker from '../components/AddressPicker';
 import ShippingOptionPicker from '../components/ShippingOptionPicker';
 import { NEW_ADDRESS } from '../utils/address';
-import { IRAN_PROVINCES, isValidPostalCode } from '../constants/provinces';
+import { IRAN_PROVINCES } from '../constants/provinces';
 import { formatToman, percentOfRial } from '../utils/money';
 import { trackBeginCheckout } from '../utils/analytics';
 import { TAX_BASIS_POINTS } from '../constants/pricing';
@@ -41,7 +44,7 @@ const StepHeader = ({ num, title }) => (
 // ─── Main component ───────────────────────────────────────────────────────────
 const Checkout = () => {
   const navigate = useNavigate();
-  const { cart, loading: cartLoading, fetchCart, refreshCart, removeCoupon } = useCart();
+  const { cart, loading: cartLoading, revalidateCart, invalidateCart, removeCoupon } = useCart();
 
   // ── Redirect unauthenticated users ────────────────────────────────────────
   useEffect(() => {
@@ -52,26 +55,36 @@ const Checkout = () => {
 
   // ── Reload cart on mount ───────────────────────────────────────────────────
   useEffect(() => {
-    fetchCart();
+    revalidateCart();
   }, []);
 
-  // ── Form state ─────────────────────────────────────────────────────────────
-  const [form, setForm] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    phone: '',
-    address: '',
-    apartment: '',
-    city: '',
-    state: '',
-    zip: '',
-    country: 'IR',
-    billingSame: true,
-    saveAddress: false,
-    terms: false,
-    notes: '',
+  // ── Form state (rules: schemas/checkout.js) ────────────────────────────────
+  // Errors appear on submit and clear when their field is edited.
+  const {
+    register, handleSubmit, control, getValues, setValue, setError, clearErrors,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(checkoutSchema),
+    defaultValues: checkoutDefaults,
+    reValidateMode: 'onSubmit',
+    shouldFocusError: false, // we scroll to the first error instead, see onInvalid
   });
+  // addressId: a saved address's id, or NEW_ADDRESS for the manual form.
+  const [selectedAddressId, selectedShipping] = useWatch({
+    control,
+    name: ['addressId', 'shipping'],
+  });
+  const setSelectedAddressId = useCallback((id) => setValue('addressId', id), [setValue]);
+  const setSelectedShipping = useCallback((option) => setValue('shipping', option), [setValue]);
+
+  const field = (name, { onChange, onBlur } = {}) =>
+    register(name, {
+      onChange: (e) => {
+        clearErrors(name);
+        onChange?.(e);
+      },
+      onBlur,
+    });
 
   // ── Saved address book (Task 5.2.1.3/5.2.1.5) ──────────────────────────────
   // Checkout is authenticated-only (the effect above redirects anonymous
@@ -84,8 +97,6 @@ const Checkout = () => {
   // immediately setting it false in the effect — that synchronous
   // setState triggers a cascading re-render (and React's lint rule).
   const [addressesLoading, setAddressesLoading] = useState(() => isAuthenticated());
-  // Which saved address is selected, or NEW_ADDRESS for the manual form.
-  const [selectedAddressId, setSelectedAddressId] = useState(NEW_ADDRESS);
 
   useEffect(() => {
     if (!isAuthenticated()) return;
@@ -105,7 +116,7 @@ const Checkout = () => {
         setAddresses([]);
       })
       .finally(() => setAddressesLoading(false));
-  }, []);
+  }, [setSelectedAddressId]);
 
   const usingSavedAddress =
     selectedAddressId !== NEW_ADDRESS && selectedAddressId != null;
@@ -118,13 +129,12 @@ const Checkout = () => {
   const [shippingOptions, setShippingOptions] = useState([]);
   const [shippingLoading, setShippingLoading] = useState(false);
   const [shippingError, setShippingError] = useState('');
-  const [selectedShipping, setSelectedShipping] = useState(null);
   // Distinguishes "never queried yet" (show a prompt) from "queried and
   // got zero options back" (ShippingOptionPicker's own empty-state
   // message) — both look like an empty shippingOptions array otherwise.
   const [hasShippingDestination, setHasShippingDestination] = useState(false);
 
-  const fetchShippingOptions = async (province, city) => {
+  const fetchShippingOptions = useCallback(async (province, city) => {
     if (!province || !city) return;
     setHasShippingDestination(true);
     setShippingLoading(true);
@@ -139,7 +149,7 @@ const Checkout = () => {
     } finally {
       setShippingLoading(false);
     }
-  };
+  }, [setSelectedShipping]);
 
   // Switching between "saved address" and "new address" changes the
   // destination entirely — any previously-fetched options/selection no
@@ -150,7 +160,7 @@ const Checkout = () => {
     setShippingOptions([]);
     setShippingError('');
     setHasShippingDestination(false);
-  }, [usingSavedAddress]);
+  }, [usingSavedAddress, setSelectedShipping]);
 
   // Saved addresses already carry a complete province+city, so fetch
   // options as soon as one is selected — no blur/submit step needed.
@@ -158,21 +168,21 @@ const Checkout = () => {
     if (!usingSavedAddress) return;
     const addr = addresses.find((a) => String(a.id) === String(selectedAddressId));
     if (addr) fetchShippingOptions(addr.province, addr.city);
-  }, [usingSavedAddress, selectedAddressId, addresses]);
+  }, [usingSavedAddress, selectedAddressId, addresses, fetchShippingOptions]);
 
   // Manual entry: city is free text, so firing on every keystroke would
   // spam the endpoint — fetch on blur instead (once the shopper has
   // finished typing), and also when province changes afterward.
   const handleCityBlur = () => {
-    if (!usingSavedAddress && form.city.trim() && form.state) {
-      fetchShippingOptions(form.state, form.city.trim());
-    }
+    const city = getValues('city').trim();
+    const province = getValues('state');
+    if (!usingSavedAddress && city && province) fetchShippingOptions(province, city);
   };
 
   const handleProvinceChange = (e) => {
-    handleChange(e);
-    if (!usingSavedAddress && form.city.trim() && e.target.value) {
-      fetchShippingOptions(e.target.value, form.city.trim());
+    const city = getValues('city').trim();
+    if (!usingSavedAddress && city && e.target.value) {
+      fetchShippingOptions(e.target.value, city);
     }
   };
 
@@ -189,8 +199,10 @@ const Checkout = () => {
     cityField?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
-  const [errors, setErrors] = useState({});
-  const [submitting, setSubmitting] = useState(false);
+  // Payment initiation and the redirect. Not covered by isSubmitting: a retry skips the
+  // form, and the button must stay disabled after success while the browser leaves.
+  const [paying, setPaying] = useState(false);
+  const submitting = isSubmitting || paying;
   const [serverError, setServerError] = useState('');
   // Task 6.4.1.1: set once createOrder() succeeds, so a failed
   // initiatePayment() call (e.g. the gateway is down) can be retried
@@ -235,45 +247,6 @@ const Checkout = () => {
     trackBeginCheckout(cart);
   }, [cart, cartLoading, items.length]);
 
-  // ── Input handlers ──────────────────────────────────────────────────────────
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setForm((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
-    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
-  };
-
-  // ── Validation ──────────────────────────────────────────────────────────────
-  const validate = () => {
-    const e = {};
-    if (!form.email.trim()) e.email = 'Required';
-    if (!form.terms) e.terms = 'You must agree to the Terms and Conditions.';
-    // Mirrors every other required-field check here — clicking submit
-    // without a selection is blocked the same way an empty required text
-    // field is: a validate() error, not a separately-disabled button.
-    if (!selectedShipping) e.shipping = 'Please select a shipping option.';
-
-    // Address fields are only required when the shopper is typing a new
-    // address — with a saved address selected, the server resolves every
-    // one of these from the stored Address (and ignores anything typed
-    // here), so demanding them would block a perfectly valid checkout.
-    if (!usingSavedAddress) {
-      if (!form.firstName.trim()) e.firstName = 'Required';
-      if (!form.lastName.trim()) e.lastName = 'Required';
-      if (!form.phone.trim()) e.phone = 'Required';
-      if (!form.address.trim()) e.address = 'Required';
-      if (!form.city.trim()) e.city = 'Required';
-      if (!form.state) e.state = 'Required';
-      if (!form.zip.trim()) e.zip = 'Required';
-      else if (!isValidPostalCode(form.zip)) {
-        // Mirrors the backend's 10-digit Iranian postal code validator.
-        e.zip = 'Enter a valid 10-digit Iranian postal code.';
-      }
-      if (!form.country) e.country = 'Required';
-    }
-
-    return e;
-  };
-
   // ── Submit ──────────────────────────────────────────────────────────────────
   // Task 6.4.1.1: real payment flow. Create the order (now PENDING, per
   // Task 6.2.1.2 — payment hasn't happened yet), then ask the backend to
@@ -283,6 +256,7 @@ const Checkout = () => {
   // form. (The old fake card-entry UI/state itself was removed in Task
   // 6.4.1.3.)
   const initiateAndRedirect = async (orderId) => {
+    setPaying(true);
     try {
       const { data: paymentInit } = await initiatePayment(orderId);
       // Deliberately window.location.href, NOT navigate(): the gateway's
@@ -298,39 +272,18 @@ const Checkout = () => {
         err.response?.data?.detail
           || 'Payment could not be started, please try again.',
       );
-      setSubmitting(false);
+      setPaying(false);
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setServerError('');
-    setPaymentInitError('');
-
-    if (pendingOrderId) {
-      // The order already exists (a previous initiatePayment() call
-      // failed) — retry payment initiation for that SAME order rather
-      // than resubmitting the form and creating a duplicate.
-      setSubmitting(true);
-      await initiateAndRedirect(pendingOrderId);
-      return;
-    }
-
-    const validationErrors = validate();
-    if (Object.keys(validationErrors).length) {
-      setErrors(validationErrors);
-      // Scroll to first error
-      const firstField = document.querySelector('[data-error="true"]');
-      firstField?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
+  // `values` is the schema's output: trimmed, digits normalised, and without the manual
+  // fields when a saved address is used.
+  const placeOrder = async (values) => {
     if (items.length === 0) {
       setServerError('Your cart is empty. Add items before checking out.');
       return;
     }
 
-    setSubmitting(true);
     let orderId;
     try {
       // Two mutually exclusive shapes, matching the backend contract
@@ -341,29 +294,29 @@ const Checkout = () => {
       // payment_method / card_last_four are gone from this payload
       // entirely (Task 6.4.1.1) — there's no card-entry step any more.
       const payload = {
-        email: form.email,
-        billing_same: form.billingSame,
-        notes: form.notes,
+        email: values.email,
+        billing_same: values.billingSame,
+        notes: values.notes,
         // Task 7.1.1.4's backend contract: required regardless of whether
         // the destination came from a saved address or manual fields.
-        shipping_carrier_id: selectedShipping.carrier_id,
-        shipping_rate_id: selectedShipping.rate_id,
+        shipping_carrier_id: values.shipping.carrier_id,
+        shipping_rate_id: values.shipping.rate_id,
       };
 
-      if (usingSavedAddress) {
-        payload.address_id = selectedAddressId;
+      if (values.addressMode === 'saved') {
+        payload.address_id = values.addressId;
       } else {
         Object.assign(payload, {
-          first_name: form.firstName,
-          last_name: form.lastName,
-          phone: form.phone,
-          address: form.address,
-          apartment: form.apartment,
-          city: form.city,
-          state: form.state,
-          zip: form.zip,
-          country: form.country,
-          save_address: form.saveAddress,
+          first_name: values.firstName,
+          last_name: values.lastName,
+          phone: values.phone,
+          address: values.address,
+          apartment: values.apartment,
+          city: values.city,
+          state: values.state,
+          zip: values.zip,
+          country: values.country,
+          save_address: values.saveAddress,
         });
       }
 
@@ -382,26 +335,51 @@ const Checkout = () => {
         // The server re-validates the cart's coupon at order time, so it can
         // reject one that looked fine a moment ago (expired, limit hit by
         // another checkout…). There's no form field for it, so show the
-        // backend's message in the banner and refresh the cart so the
+        // backend's message in the banner and invalidate the cart so the
         // summary reflects the coupon's real state.
         const { coupon: couponMessage, ...fieldErrors } = mapped;
         if (couponMessage) {
           setServerError(couponMessage);
-          refreshCart();
+          invalidateCart();
         }
         if (fieldErrors.cart) {
           setServerError(fieldErrors.cart);
         } else {
-          setErrors(fieldErrors);
+          Object.entries(fieldErrors).forEach(([name, message]) => {
+            if (name in checkoutDefaults) setError(name, { type: 'server', message });
+          });
         }
       } else {
         setServerError('Something went wrong. Please try again.');
       }
-      setSubmitting(false);
       return;
     }
 
     await initiateAndRedirect(orderId);
+  };
+
+  // Counted so the scroll runs AFTER the render that marks the fields with data-error.
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const onInvalid = () => setFailedSubmits((n) => n + 1);
+  useEffect(() => {
+    if (!failedSubmits) return;
+    document.querySelector('[data-error="true"]')
+      ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [failedSubmits]);
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    setServerError('');
+    setPaymentInitError('');
+
+    if (pendingOrderId) {
+      // The order already exists (a previous initiatePayment() call failed): retry payment
+      // for that SAME order, without revalidating a form that can no longer change it.
+      await initiateAndRedirect(pendingOrderId);
+      return;
+    }
+
+    await handleSubmit(placeOrder, onInvalid)(e);
   };
 
   const handleRemoveCoupon = async () => {
@@ -468,7 +446,7 @@ const Checkout = () => {
 
             {/* ── Checkout Form ─────────────────────────────────────────── */}
             <div className="lg:w-7/12">
-              <form onSubmit={handleSubmit} noValidate>
+              <form onSubmit={onSubmit} noValidate>
 
                 {/* 1 — Customer Information */}
                 <div className="bg-white border border-gray-100 rounded-xl shadow-sm mb-6 overflow-hidden">
@@ -480,34 +458,34 @@ const Checkout = () => {
                         always needed — it isn't part of an Address. */}
                     {!usingSavedAddress && (
                       <div className="grid md:grid-cols-2 gap-4">
-                        <Field label="First Name" required error={errors.firstName}>
+                        <Field label="First Name" required error={errors.firstName?.message}>
                           <input
-                            type="text" name="firstName" value={form.firstName}
-                            onChange={handleChange} className={inputCls(errors.firstName)}
+                            type="text" {...field('firstName')}
+                          className={inputCls(errors.firstName)}
                             data-error={!!errors.firstName} required
                           />
                         </Field>
-                        <Field label="Last Name" required error={errors.lastName}>
+                        <Field label="Last Name" required error={errors.lastName?.message}>
                           <input
-                            type="text" name="lastName" value={form.lastName}
-                            onChange={handleChange} className={inputCls(errors.lastName)}
+                            type="text" {...field('lastName')}
+                          className={inputCls(errors.lastName)}
                             data-error={!!errors.lastName} required
                           />
                         </Field>
                       </div>
                     )}
-                    <Field label="Email Address" required error={errors.email}>
+                    <Field label="Email Address" required error={errors.email?.message}>
                       <input
-                        type="email" name="email" value={form.email}
-                        onChange={handleChange} className={inputCls(errors.email)}
+                        type="email" {...field('email')}
+                          className={inputCls(errors.email)}
                         data-error={!!errors.email} required
                       />
                     </Field>
                     {!usingSavedAddress && (
-                      <Field label="Phone Number" required error={errors.phone}>
+                      <Field label="Phone Number" required error={errors.phone?.message}>
                         <input
-                          type="tel" name="phone" value={form.phone}
-                          onChange={handleChange} className={inputCls(errors.phone)}
+                          type="tel" {...field('phone')}
+                          className={inputCls(errors.phone)}
                           data-error={!!errors.phone} required
                         />
                       </Field>
@@ -531,24 +509,23 @@ const Checkout = () => {
 
                   {usingSavedAddress ? null : (
                     <div className="p-6 space-y-4">
-                      <Field label="Street Address" required error={errors.address}>
+                      <Field label="Street Address" required error={errors.address?.message}>
                         <input
-                          type="text" name="address" value={form.address}
-                          onChange={handleChange} className={inputCls(errors.address)}
+                          type="text" {...field('address')}
+                          className={inputCls(errors.address)}
                           data-error={!!errors.address} required
                         />
                       </Field>
-                      <Field label="Apartment, Suite, etc." error={errors.apartment}>
+                      <Field label="Apartment, Suite, etc." error={errors.apartment?.message}>
                         <input
-                          type="text" name="apartment" value={form.apartment}
-                          onChange={handleChange} className={inputCls(false)}
+                          type="text" {...field('apartment')}
+                          className={inputCls(false)}
                         />
                       </Field>
                       <div className="grid md:grid-cols-3 gap-4">
-                        <Field label="City" required error={errors.city}>
+                        <Field label="City" required error={errors.city?.message}>
                           <input
-                            type="text" name="city" value={form.city}
-                            onChange={handleChange} onBlur={handleCityBlur}
+                            type="text" {...field('city', { onBlur: handleCityBlur })}
                             className={inputCls(errors.city)}
                             data-error={!!errors.city} required
                           />
@@ -556,10 +533,9 @@ const Checkout = () => {
                         {/* Province choices mirror the backend's IranProvince
                             enum via the shared constant — see
                             src/constants/provinces.js. */}
-                        <Field label="Province" required error={errors.state}>
+                        <Field label="Province" required error={errors.state?.message}>
                           <select
-                            name="state" value={form.state}
-                            onChange={handleProvinceChange} className={inputCls(errors.state)}
+                            {...field('state', { onChange: handleProvinceChange })} className={inputCls(errors.state)}
                             data-error={!!errors.state} required
                           >
                             <option value="">Select Province</option>
@@ -568,20 +544,19 @@ const Checkout = () => {
                             ))}
                           </select>
                         </Field>
-                        <Field label="Postal Code" required error={errors.zip}>
+                        <Field label="Postal Code" required error={errors.zip?.message}>
                           <input
-                            type="text" name="zip" value={form.zip}
-                            onChange={handleChange} className={inputCls(errors.zip)}
+                            type="text" {...field('zip')}
+                          className={inputCls(errors.zip)}
                             data-error={!!errors.zip} required
                             inputMode="numeric" maxLength={10}
                             placeholder="10 digits"
                           />
                         </Field>
                       </div>
-                      <Field label="Country" required error={errors.country}>
+                      <Field label="Country" required error={errors.country?.message}>
                         <select
-                          name="country" value={form.country}
-                          onChange={handleChange} className={inputCls(errors.country)} required
+                          {...field('country')} className={inputCls(errors.country)} required
                         >
                           <option value="">Select Country</option>
                           <option value="IR">Iran</option>
@@ -590,16 +565,14 @@ const Checkout = () => {
                       <div className="space-y-2 pt-1">
                         <label className="flex items-center gap-2 cursor-pointer select-none">
                           <input
-                            type="checkbox" name="saveAddress"
-                            checked={form.saveAddress} onChange={handleChange}
+                            type="checkbox" {...field('saveAddress')}
                             className="rounded text-teal-600"
                           />
                           <span className="text-sm">Save this address for future orders</span>
                         </label>
                         <label className="flex items-center gap-2 cursor-pointer select-none">
                           <input
-                            type="checkbox" name="billingSame"
-                            checked={form.billingSame} onChange={handleChange}
+                            type="checkbox" {...field('billingSame')}
                             className="rounded text-teal-600"
                           />
                           <span className="text-sm">Billing address same as shipping</span>
@@ -612,8 +585,7 @@ const Checkout = () => {
                     <div className="p-6 pt-0">
                       <label className="flex items-center gap-2 cursor-pointer select-none">
                         <input
-                          type="checkbox" name="billingSame"
-                          checked={form.billingSame} onChange={handleChange}
+                          type="checkbox" {...field('billingSame')}
                           className="rounded text-teal-600"
                         />
                         <span className="text-sm">Billing address same as shipping</span>
@@ -643,7 +615,7 @@ const Checkout = () => {
                       </p>
                     )}
                     {errors.shipping && (
-                      <p className="text-red-500 text-xs mt-1">{errors.shipping}</p>
+                      <p className="text-red-500 text-xs mt-1">{errors.shipping.message}</p>
                     )}
                   </div>
                 </div>
@@ -652,11 +624,10 @@ const Checkout = () => {
                 <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
                   <StepHeader num="3" title="Review & Place Order" />
                   <div className="p-6">
-                    <Field label="" error={errors.terms}>
+                    <Field label="" error={errors.terms?.message}>
                       <label className="flex items-start gap-2 cursor-pointer select-none" data-error={!!errors.terms}>
                         <input
-                          type="checkbox" name="terms" checked={form.terms}
-                          onChange={handleChange}
+                          type="checkbox" {...field('terms')}
                           className={`mt-1 rounded text-teal-600 ${errors.terms ? 'ring-2 ring-red-400' : ''}`}
                         />
                         <span className="text-sm">

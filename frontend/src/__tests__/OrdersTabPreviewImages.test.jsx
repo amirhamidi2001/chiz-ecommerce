@@ -2,18 +2,17 @@
 // <img src="">) for every order item whose `product_image` snapshot is blank.
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 
 vi.mock('../services/api', () => ({
   dashboardAPI: { getOrders: vi.fn(), getOrder: vi.fn() },
 }));
 vi.mock('../components/ShipmentTrackingWidget', () => ({ default: () => null }));
 vi.mock('../utils/download', () => ({ saveBlob: vi.fn() }));
-// OrdersTab's Reorder button needs the cart context and a router.
-vi.mock('../context/CartContext', () => ({ useCart: () => ({ refreshCart: vi.fn() }) }));
 
 import OrdersTab from '../components/OrdersTab';
 import { dashboardAPI } from '../services/api';
+import { renderWithQuery } from './queryTestUtils';
 
 const listOrder = (preview_images) => ({
   id: 1, order_number: 'ORD-1', status: 'shipped', created_at: '2026-01-15T12:00:00Z',
@@ -22,7 +21,7 @@ const listOrder = (preview_images) => ({
 
 const renderWith = async (previews) => {
   dashboardAPI.getOrders.mockResolvedValue({ data: { count: 1, results: [listOrder(previews)] } });
-  const { container } = render(<MemoryRouter><OrdersTab /></MemoryRouter>);
+  const { container } = renderWithQuery(<MemoryRouter><OrdersTab /></MemoryRouter>);
   await screen.findByText('ORD-1');
   return container;
 };

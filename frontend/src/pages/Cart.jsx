@@ -161,7 +161,7 @@ const CartItemRow = ({ item, onUpdateQty, onRemove, updatingId }) => {
 const Cart = () => {
   const navigate = useNavigate();
   const {
-    cart, loading, error, fetchCart, updateItem, removeItem, clearCart, applyCoupon, removeCoupon,
+    cart, loading, error, revalidateCart, updateItem, removeItem, clearCart, applyCoupon, removeCoupon,
   } = useCart();
 
   const [shippingMethod, setShippingMethod] = useState('standard');
@@ -178,7 +178,7 @@ const Cart = () => {
       navigate('/login');
       return;
     }
-    fetchCart();
+    revalidateCart();
   }, []);
 
   // ── Derived totals ───────────────────────────────────────────────────────
@@ -286,7 +286,7 @@ const Cart = () => {
             <div className="mb-6 flex items-center gap-3 bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-xl">
               <i className="bi bi-exclamation-triangle text-lg"></i>
               <span>{error}</span>
-              <button onClick={fetchCart} className="ms-auto text-sm underline hover:no-underline">
+              <button onClick={revalidateCart} className="ms-auto text-sm underline hover:no-underline">
                 Retry
               </button>
             </div>

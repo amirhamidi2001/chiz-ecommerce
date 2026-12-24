@@ -6,6 +6,8 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { resetUserQueries } from "../queries/cartCache";
 import { authAPI, clearTokens, setTokens } from "../services/api";
 
 const AuthContext = createContext(null);
@@ -13,6 +15,14 @@ const AuthContext = createContext(null);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+
+  // Every identity change: reset user-scoped queries (the cart refetches, which after a login
+  // is the merged cart), then notify the non-React-Query listeners (WishlistContext).
+  const announceAuthChange = useCallback(() => {
+    resetUserQueries(queryClient);
+    window.dispatchEvent(new Event("auth-change"));
+  }, [queryClient]);
 
   // ── Re-hydrate user from an existing token on every mount ──────────────
   useEffect(() => {
@@ -41,9 +51,9 @@ export const AuthProvider = ({ children }) => {
     setTokens({ access: data.access, refresh: data.refresh });
     const { data: profile } = await authAPI.getUser();
     setUser(profile);
-    window.dispatchEvent(new Event("auth-change"));
+    announceAuthChange();
     return profile;
-  }, []);
+  }, [announceAuthChange]);
 
   // ── loginWithOtp ───────────────────────────────────────────────────────
   // Completes the phone/OTP flow (Feature 2.3.2): the phone-entry and
@@ -60,9 +70,9 @@ export const AuthProvider = ({ children }) => {
     setTokens({ access: data.access, refresh: data.refresh });
     const { data: profile } = await authAPI.getUser();
     setUser(profile);
-    window.dispatchEvent(new Event("auth-change"));
+    announceAuthChange();
     return { profile, isNewUser: data.is_new_user };
-  }, []);
+  }, [announceAuthChange]);
 
   // ── hydrateUser ─────────────────────────────────────────────────────────
   // Call this after *any* flow that sets tokens externally (e.g. register)
@@ -72,12 +82,12 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await authAPI.getUser();
       setUser(data);
-      window.dispatchEvent(new Event("auth-change"));
+      announceAuthChange();
       return data;
     } catch {
       return null;
     }
-  }, []);
+  }, [announceAuthChange]);
 
   // ── logout ──────────────────────────────────────────────────────────────
   const logout = useCallback(async () => {
@@ -89,9 +99,9 @@ export const AuthProvider = ({ children }) => {
     } finally {
       clearTokens();
       setUser(null);
-      window.dispatchEvent(new Event("auth-change"));
+      announceAuthChange();
     }
-  }, []);
+  }, [announceAuthChange]);
 
   // ── updateUser ──────────────────────────────────────────────────────────
   // Merge a partial update into the cached user (e.g. after profile PATCH).

@@ -44,7 +44,12 @@ export const QUERY_DEFAULTS = Object.freeze({
  */
 export const createQueryClient = (queryOverrides = {}) =>
   new QueryClient({
-    defaultOptions: { queries: { ...QUERY_DEFAULTS, ...queryOverrides } },
+    defaultOptions: {
+      queries: { ...QUERY_DEFAULTS, ...queryOverrides },
+      // TanStack's default PAUSES a mutation while offline and replays it on reconnect. A cart
+      // write must instead fail at once and show its error, not fire later unannounced.
+      mutations: { networkMode: 'always' },
+    },
   });
 
 // Created once at module scope, never inside a component: a client created during render would

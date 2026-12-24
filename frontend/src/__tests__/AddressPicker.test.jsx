@@ -91,7 +91,7 @@ const CART_READY_STATE = {
   cart: MOCK_CART,
   loading: false,
   error: null,
-  fetchCart: vi.fn(),
+  revalidateCart: vi.fn(),
   clearCart: vi.fn(),
 };
 

@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import WishlistTab from '../components/WishlistTab';
 
 // ─── Module mocks ─────────────────────────────────────────────────────────────
 vi.mock('../context/WishlistContext', () => ({ useWishlist: vi.fn() }));
-vi.mock('../context/CartContext', () => ({ useCart: vi.fn() }));
 vi.mock('../services/api', () => ({
   dashboardAPI: {
     moveWishlistItemToCart: vi.fn(),
@@ -15,7 +14,9 @@ vi.mock('../services/api', () => ({
 }));
 
 import { useWishlist } from '../context/WishlistContext';
-import { useCart } from '../context/CartContext';
+import { useQuery } from '@tanstack/react-query';
+import { queryKeys } from '../queries/queryKeys';
+import { renderWithQuery } from './queryTestUtils';
 import { dashboardAPI } from '../services/api';
 import { formatToman } from '../utils/money';
 
@@ -43,18 +44,22 @@ const needsChoice = (variants = SHADES) => ({
 const failure = (status, data) => ({ response: { status, data } });
 
 let refreshWishlist;
-let refreshCart;
+let cartRequest;
+const CartProbe = () => {
+  useQuery({ queryKey: queryKeys.cart.current, queryFn: cartRequest });
+  return null;
+};
 
 const renderTab = (items = [ITEM_A, ITEM_B]) => {
   refreshWishlist = vi.fn().mockResolvedValue(true);
-  refreshCart = vi.fn().mockResolvedValue(true);
+  // A mounted cart query stands in for CartProvider: one call on mount, one per invalidation.
+  cartRequest = vi.fn().mockResolvedValue({ items: [] });
   useWishlist.mockReturnValue({
     wishlist: items, loading: false,
     removeFromWishlist: vi.fn(), fetchWishlist: vi.fn(), refreshWishlist,
   });
   // No addToCart on purpose: the old product-id-as-variant-id path is gone.
-  useCart.mockReturnValue({ refreshCart });
-  return render(<MemoryRouter><WishlistTab /></MemoryRouter>);
+  return renderWithQuery(<MemoryRouter><CartProbe /><WishlistTab /></MemoryRouter>);
 };
 
 const cardFor = (name) => screen.getByRole('heading', { name }).closest('div.bg-white');
@@ -95,7 +100,7 @@ describe('moving a single item', () => {
     expect(await screen.findByText('Lip Balm moved to cart!')).toBeInTheDocument();
     await waitFor(() => {
       expect(refreshWishlist).toHaveBeenCalledTimes(1);
-      expect(refreshCart).toHaveBeenCalledTimes(1);
+      expect(cartRequest).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -108,7 +113,7 @@ describe('moving a single item', () => {
     const picker = await within(cardFor('Lipstick')).findByRole('radiogroup');
     expect(within(picker).getAllByRole('radio')).toHaveLength(2);
     expect(refreshWishlist).not.toHaveBeenCalled();
-    expect(refreshCart).not.toHaveBeenCalled();
+    expect(cartRequest).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the confirm button disabled until an option is picked', async () => {
@@ -139,7 +144,7 @@ describe('moving a single item', () => {
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     await waitFor(() => {
       expect(refreshWishlist).toHaveBeenCalledTimes(1);
-      expect(refreshCart).toHaveBeenCalledTimes(1);
+      expect(cartRequest).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -153,7 +158,7 @@ describe('moving a single item', () => {
 
     expect(await screen.findByText('This product is currently unavailable.')).toBeInTheDocument();
     expect(refreshWishlist).not.toHaveBeenCalled();
-    expect(refreshCart).not.toHaveBeenCalled();
+    expect(cartRequest).toHaveBeenCalledTimes(1);
   });
 
   it('on a stale pick: drops the picker, says so, and refreshes (never guesses a replacement)', async () => {
@@ -226,7 +231,7 @@ describe('Move All to Cart', () => {
     await moveAll();
     await waitFor(() => {
       expect(refreshWishlist).toHaveBeenCalledTimes(1);
-      expect(refreshCart).toHaveBeenCalledTimes(1);
+      expect(cartRequest).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -251,7 +256,7 @@ describe('Move All to Cart', () => {
     expect(within(summary).getByText('Mascara')).toBeInTheDocument();
     expect(within(summary).getByText('Old Gloss')).toBeInTheDocument();
     expect(refreshWishlist).toHaveBeenCalledTimes(2); // bulk + the follow-up
-    expect(refreshCart).toHaveBeenCalledTimes(2);
+    expect(cartRequest).toHaveBeenCalledTimes(3);
   });
 
   it('can be dismissed', async () => {
@@ -288,7 +293,7 @@ describe('Move All to Cart', () => {
 
     expect(await screen.findByText('Could not move items to cart')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /Move to cart summary/ })).not.toBeInTheDocument();
-    expect(refreshCart).not.toHaveBeenCalled();
+    expect(cartRequest).toHaveBeenCalledTimes(1);
   });
 
   it('does not show a second picker on the card for an item the summary already hosts', async () => {

@@ -39,7 +39,7 @@ export const WishlistProvider = ({ children }) => {
     // Same request as fetchWishlist but leaves `loading`/`error` alone, so the
     // wishlist doesn't flash its skeleton after an action that merely changed
     // its contents (e.g. moving items to the cart). Mirrors
-    // CartContext.refreshCart. Returns whether it refreshed; never throws.
+    // CartContext.invalidateCart. Returns whether it refreshed; never throws.
     const refreshWishlist = useCallback(async () => {
         try {
             const { data } = await dashboardAPI.getWishlist();

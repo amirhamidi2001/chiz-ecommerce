@@ -30,16 +30,16 @@ const DEFAULT_MESSAGE = 'Something went wrong with your payment.';
 const CheckoutFailed = () => {
   const [searchParams] = useSearchParams();
   const reason = searchParams.get('reason');
-  const { cartCount, fetchCart } = useCart();
+  const { cartCount, revalidateCart } = useCart();
 
   const message = REASON_MESSAGES[reason] || DEFAULT_MESSAGE;
 
   // The browser arrives here via a REAL external redirect from the
   // gateway (a fresh page load), so CartProvider's own mount-time fetch
   // already runs — this extra call is defense-in-depth for freshness,
-  // mirroring OrderConfirmation.jsx's same explicit refresh pattern.
+  // mirroring OrderConfirmation.jsx. On a fresh load it joins that request.
   useEffect(() => {
-    fetchCart();
+    revalidateCart();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

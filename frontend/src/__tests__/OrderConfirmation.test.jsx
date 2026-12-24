@@ -13,7 +13,7 @@ vi.mock('../services/api', () => ({
 
 // ─── Mock: CartContext ────────────────────────────────────────────────────────
 vi.mock('../context/CartContext', () => ({
-  useCart: () => ({ fetchCart: vi.fn() }),
+  useCart: () => ({ revalidateCart: vi.fn() }),
 }));
 
 import { getOrderDetail } from '../services/api';

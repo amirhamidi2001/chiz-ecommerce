@@ -1,7 +1,7 @@
 // "Reorder": re-add a past order's items to the cart, report what could not be
 // added (and why), offer a link to the cart, and refresh the cart context.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
@@ -12,14 +12,22 @@ vi.mock('../services/api', () => ({
     downloadInvoice: vi.fn(),
     reorderOrder: vi.fn(),
   },
+  // The real CartProvider runs, so these tests see the actual cart refetch.
+  getCart: vi.fn(),
+  addToCart: vi.fn(),
+  updateCartItem: vi.fn(),
+  removeCartItem: vi.fn(),
+  clearCart: vi.fn(),
+  applyCoupon: vi.fn(),
+  removeCoupon: vi.fn(),
 }));
 vi.mock('../components/ShipmentTrackingWidget', () => ({ default: () => null }));
 vi.mock('../utils/download', () => ({ saveBlob: vi.fn() }));
-vi.mock('../context/CartContext', () => ({ useCart: vi.fn() }));
 
 import OrdersTab from '../components/OrdersTab';
-import { dashboardAPI } from '../services/api';
-import { useCart } from '../context/CartContext';
+import { dashboardAPI, getCart } from '../services/api';
+import { CartProvider, useCart } from '../context/CartContext';
+import { renderWithQuery } from './queryTestUtils';
 
 const order = (over = {}) => ({
   id: 7,
@@ -37,7 +45,7 @@ const order = (over = {}) => ({
   ...over,
 });
 
-let refreshCart;
+const CartBadge = () => <span data-testid="badge">{useCart().cartCount}</span>;
 
 const renderTab = async (orders = [order()]) => {
   dashboardAPI.getOrders.mockResolvedValue({ data: { count: orders.length, results: orders } });
@@ -45,13 +53,16 @@ const renderTab = async (orders = [order()]) => {
     Promise.resolve({ data: orders.find((o) => o.id === id) }),
   );
   const user = userEvent.setup();
-  render(
-    <MemoryRouter initialEntries={['/account']}>
-      <Routes>
-        <Route path="/account" element={<OrdersTab />} />
-        <Route path="/cart" element={<div>CART PAGE</div>} />
-      </Routes>
-    </MemoryRouter>,
+  renderWithQuery(
+    <CartProvider>
+      <CartBadge />
+      <MemoryRouter initialEntries={['/account']}>
+        <Routes>
+          <Route path="/account" element={<OrdersTab />} />
+          <Route path="/cart" element={<div>CART PAGE</div>} />
+        </Routes>
+      </MemoryRouter>
+    </CartProvider>,
   );
   await screen.findByText(orders[0].order_number);
   return user;
@@ -70,8 +81,7 @@ const partial = {
 describe('OrdersTab — Reorder button visibility', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    refreshCart = vi.fn().mockResolvedValue(true);
-    useCart.mockReturnValue({ refreshCart });
+    getCart.mockResolvedValue({ data: { total_items: 0, items: [] } });
   });
 
   it.each(['delivered', 'cancelled'])('is offered for a %s order', async (status) => {
@@ -103,8 +113,7 @@ describe('OrdersTab — Reorder button visibility', () => {
 describe('OrdersTab — Reorder action', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    refreshCart = vi.fn().mockResolvedValue(true);
-    useCart.mockReturnValue({ refreshCart });
+    getCart.mockResolvedValue({ data: { total_items: 0, items: [] } });
   });
 
   it('calls the reorder endpoint with the order id', async () => {
@@ -146,15 +155,20 @@ describe('OrdersTab — Reorder action', () => {
     expect(await screen.findByTestId('reorder-summary')).toHaveTextContent(/none of these items/i);
     expect(screen.getByTestId('reorder-unavailable')).toBeInTheDocument();
     expect(screen.queryByTestId('reorder-go-to-cart')).toBeNull();
-    expect(refreshCart).not.toHaveBeenCalled(); // the cart did not change
+    expect(getCart).toHaveBeenCalledTimes(1); // the cart did not change
   });
 
-  it('refreshes the cart context after a successful reorder', async () => {
+  it('refetches BOTH the orders and the cart after a successful reorder', async () => {
     dashboardAPI.reorderOrder.mockResolvedValue({ data: partial });
     const user = await renderTab();
+    expect(dashboardAPI.getOrders).toHaveBeenCalledTimes(1);
+    getCart.mockResolvedValue({ data: { total_items: 1, items: [] } });
     await user.click(screen.getByTestId('reorder-button'));
-    await screen.findByTestId('reorder-result');
-    expect(refreshCart).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByTestId('badge')).toHaveTextContent('1'));
+    expect(getCart).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(dashboardAPI.getOrders).toHaveBeenCalledTimes(2));
+    // The list stayed mounted through its refetch, so the summary is still there.
+    expect(screen.getByTestId('reorder-result')).toBeInTheDocument();
   });
 
   it('"Go to cart" navigates to /cart', async () => {
@@ -187,12 +201,12 @@ describe('OrdersTab — Reorder action', () => {
     await user.click(screen.getByTestId('reorder-button'));
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not reorder/i);
     expect(screen.queryByTestId('reorder-result')).toBeNull();
-    expect(refreshCart).not.toHaveBeenCalled();
+    expect(getCart).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByTestId('reorder-button'));
     expect(await screen.findByTestId('reorder-summary')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(refreshCart).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(2));
   });
 
   it('a second reorder replaces the previous result instead of stacking', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Checkout from '../pages/Checkout';
@@ -66,8 +66,8 @@ const CART_LOADING_STATE = {
   cart: null,
   loading: true,
   error: null,
-  fetchCart: vi.fn(),
-  refreshCart: vi.fn(),
+  revalidateCart: vi.fn(),
+  invalidateCart: vi.fn(),
   removeCoupon: vi.fn(),
   clearCart: vi.fn(),
 };
@@ -76,8 +76,8 @@ const CART_READY_STATE = {
   cart: MOCK_CART,
   loading: false,
   error: null,
-  fetchCart: vi.fn(),
-  refreshCart: vi.fn(),
+  revalidateCart: vi.fn(),
+  invalidateCart: vi.fn(),
   removeCoupon: vi.fn(),
   clearCart: vi.fn(),
 };
@@ -86,8 +86,8 @@ const CART_EMPTY_STATE = {
   cart: { subtotal: 0, total_items: 0, items: [] },
   loading: false,
   error: null,
-  fetchCart: vi.fn(),
-  refreshCart: vi.fn(),
+  revalidateCart: vi.fn(),
+  invalidateCart: vi.fn(),
   removeCoupon: vi.fn(),
   clearCart: vi.fn(),
 };
@@ -196,12 +196,12 @@ describe('Checkout', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('calls fetchCart on mount when authenticated', () => {
-      const fetchCart = vi.fn();
-      useCart.mockReturnValue({ ...CART_READY_STATE, fetchCart });
+    it('calls revalidateCart on mount when authenticated', () => {
+      const revalidateCart = vi.fn();
+      useCart.mockReturnValue({ ...CART_READY_STATE, revalidateCart });
       renderCheckout();
 
-      expect(fetchCart).toHaveBeenCalledOnce();
+      expect(revalidateCart).toHaveBeenCalledOnce();
     });
   });
 
@@ -980,8 +980,8 @@ describe('Checkout', () => {
 
     describe('when the server rejects the coupon at order time', () => {
       it('shows the backend message in the banner, refreshes the cart, and does not start payment', async () => {
-        const refreshCart = vi.fn();
-        useCart.mockReturnValue({ ...cartWith(APPLIED), refreshCart });
+        const invalidateCart = vi.fn();
+        useCart.mockReturnValue({ ...cartWith(APPLIED), invalidateCart });
         createOrder.mockRejectedValueOnce({
           response: { data: { coupon: ['This coupon has reached its usage limit.'] } },
         });
@@ -994,7 +994,7 @@ describe('Checkout', () => {
         expect(
           await screen.findByText('This coupon has reached its usage limit.'),
         ).toBeInTheDocument();
-        expect(refreshCart).toHaveBeenCalledTimes(1);
+        expect(invalidateCart).toHaveBeenCalledTimes(1);
         expect(initiatePayment).not.toHaveBeenCalled();
         expect(
           await screen.findByRole('button', { name: /place order/i }),
@@ -1036,7 +1036,114 @@ describe('Checkout', () => {
     });
   });
 
+  // ── react-hook-form migration (Task 29.1.3.2) ─────────────────────────────
+
+  describe('validation on the rendered form', () => {
+    const SAVED = {
+      id: 7, label: 'home', full_name: 'Jane Doe', address_line: '1 Valiasr St',
+      city: 'Tehran', province: 'tehran', postal_code: '1234567890', is_default: true,
+    };
+    const placeOrder = () => screen.getByRole('button', { name: /place order/i });
+    const errorTexts = () =>
+      [...document.querySelectorAll('p.text-red-500')].map((p) => p.textContent);
+
+    beforeEach(() => {
+      createOrder.mockResolvedValue({ data: { id: 55 } });
+      initiatePayment.mockRejectedValue({ response: { data: {} } });
+    });
+
+    it('shows every error on the FIRST submit and sends nothing', async () => {
+      const user = userEvent.setup();
+      renderCheckout();
+      await user.click(placeOrder());
+      await waitFor(() => expect(errorTexts().sort()).toEqual([
+        'Please select a shipping option.',
+        'Required', 'Required', 'Required', 'Required', 'Required', 'Required', 'Required',
+        'Required', // first, last, email, phone, address, city, province, postal code
+        'You must agree to the Terms and Conditions.',
+      ]));
+      expect(createOrder).not.toHaveBeenCalled();
+    });
+
+    it('clears a field error when that field is edited, and does not revalidate while typing', async () => {
+      const user = userEvent.setup();
+      renderCheckout();
+      await user.click(placeOrder());
+      await waitFor(() => expect(errorTexts()).toHaveLength(10));
+      await user.type(byName('zip'), '12');
+      expect(errorTexts()).toHaveLength(9);
+    });
+
+    it('saved address: needs no manual fields and sends only address_id', async () => {
+      dashboardAPI.getAddresses.mockResolvedValue({ data: [SAVED] });
+      const user = userEvent.setup();
+      renderCheckout();
+      await user.click(await screen.findByRole('radio', { name: /iran post/i }));
+      await user.type(byName('email'), ' jane@example.com ');
+      await user.click(byName('terms'));
+      await user.click(placeOrder());
+
+      await waitFor(() => expect(initiatePayment).toHaveBeenCalledWith(55));
+      expect(createOrder).toHaveBeenCalledWith({
+        email: 'jane@example.com', billing_same: true, notes: '',
+        shipping_carrier_id: 1, shipping_rate_id: 10, address_id: 7,
+      });
+    });
+
+    it('switching to a new address requires the manual fields again', async () => {
+      dashboardAPI.getAddresses.mockResolvedValue({ data: [SAVED] });
+      const user = userEvent.setup();
+      renderCheckout();
+      await user.click(await screen.findByRole('radio', { name: /enter a new address/i }));
+      await user.click(placeOrder());
+      await waitFor(() => expect(byName('zip').parentElement).toHaveTextContent('Required'));
+      expect(byName('firstName').parentElement).toHaveTextContent('Required');
+      expect(createOrder).not.toHaveBeenCalled();
+    });
+
+    it('manual address: sends the full payload, with Persian postal digits converted', async () => {
+      const user = userEvent.setup();
+      renderCheckout();
+      await fillValidForm(user);
+      await user.clear(byName('zip'));
+      await user.type(byName('zip'), '۱۲۳۴۵۶۷۸۹۰');
+      await user.click(placeOrder());
+
+      await waitFor(() => expect(initiatePayment).toHaveBeenCalledWith(55));
+      expect(createOrder).toHaveBeenCalledWith({
+        email: 'jane@example.com', billing_same: true, notes: '',
+        shipping_carrier_id: 1, shipping_rate_id: 10,
+        first_name: 'Jane', last_name: 'Doe', phone: '555-0100', address: '123 Main St',
+        apartment: '', city: 'Springfield', state: 'tehran', zip: '1234567890',
+        country: 'IR', save_address: false,
+      });
+    });
+
+    it('retries payment for the same order without revalidating the form', async () => {
+      const user = userEvent.setup();
+      renderCheckout();
+      await fillValidForm(user);
+      await user.click(placeOrder());
+      const retry = await screen.findByRole('button', { name: /retry payment/i });
+      await user.clear(byName('email'));
+      await user.click(retry);
+
+      await waitFor(() => expect(initiatePayment).toHaveBeenCalledTimes(2));
+      expect(createOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a server field error under its field', async () => {
+      createOrder.mockRejectedValue({ response: { data: { zip: ['Bad postal code.'] } } });
+      const user = userEvent.setup();
+      renderCheckout();
+      await fillValidForm(user);
+      await user.click(placeOrder());
+      await waitFor(() =>
+        expect(byName('zip').parentElement).toHaveTextContent('Bad postal code.'));
+    });
+  });
 });
+
 
 describe('analytics: begin_checkout', () => {
   beforeEach(() => {

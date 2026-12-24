@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { useCart } from "../context/CartContext";
+import { queryKeys } from "../queries/queryKeys";
+import { refreshCartQuery } from "../queries/cartCache";
 import { dashboardAPI } from "../services/api";
 import { saveBlob } from "../utils/download";
 import OrderTimeline from "./OrderTimeline";
@@ -29,28 +31,19 @@ const REORDER_STATUSES = ["delivered", "cancelled"];
 // customer wondering why their cart is missing something.
 const ReorderButton = ({ order }) => {
   const navigate = useNavigate();
-  const { refreshCart } = useCart();
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
+  const queryClient = useQueryClient();
+  const reorder = useMutation({
+    mutationFn: () => dashboardAPI.reorderOrder(order.id).then((res) => res.data),
+    // Not returned: the result summary must not wait for the refetches.
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
+      if (data.added_count > 0) refreshCartQuery(queryClient);
+    },
+  });
+  const { data: result, isPending: busy, isError } = reorder;
+  const error = isError ? "Could not reorder these items. Please try again." : "";
 
   if (!REORDER_STATUSES.includes(order.status)) return null;
-
-  const handleReorder = async () => {
-    setBusy(true);
-    setError("");
-    setResult(null);
-    try {
-      const { data } = await dashboardAPI.reorderOrder(order.id);
-      setResult(data);
-      // Header badge / cart page must reflect the new items straight away.
-      if (data.added_count > 0) await refreshCart();
-    } catch {
-      setError("Could not reorder these items. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const unavailable = result?.unavailable ?? [];
 
@@ -59,7 +52,7 @@ const ReorderButton = ({ order }) => {
       <button
         type="button"
         data-testid="reorder-button"
-        onClick={handleReorder}
+        onClick={() => reorder.mutate()}
         disabled={busy}
         aria-busy={busy}
         className="text-sm font-medium text-teal-700 hover:text-teal-900 disabled:opacity-50 flex items-center gap-1"
@@ -123,36 +116,29 @@ const ReorderButton = ({ order }) => {
 const INVOICE_STATUSES = ["processing", "shipped", "delivered"];
 
 const OrderDetailModal = ({ orderId, onClose }) => {
-  const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [invoiceBusy, setInvoiceBusy] = useState(false);
-  const [invoiceError, setInvoiceError] = useState("");
+  const { data: order, isPending: loading } = useQuery({
+    queryKey: queryKeys.orders.detail(orderId),
+    queryFn: () => dashboardAPI.getOrder(orderId).then((res) => res.data),
+    // Status and tracking move server-side: show the cached copy, always revalidate.
+    staleTime: 0,
+  });
 
   // Authenticated PDF download (Task 8.1.2.1): fetched via axios so the
-  // Bearer token is attached, then saved from an object URL.
-  const handleDownloadInvoice = async () => {
-    setInvoiceBusy(true);
-    setInvoiceError("");
-    try {
+  // Bearer token is attached, then saved from an object URL. A mutation for its
+  // pending/error state only: it writes nothing, so there is nothing to invalidate.
+  const invoice = useMutation({
+    mutationFn: async () => {
       const { data } = await dashboardAPI.downloadInvoice(orderId);
       saveBlob(
         new Blob([data], { type: "application/pdf" }),
         `invoice_${order?.order_number || orderId}.pdf`,
       );
-    } catch {
-      setInvoiceError("دانلود فاکتور با خطا مواجه شد. لطفاً دوباره تلاش کنید.");
-    } finally {
-      setInvoiceBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    dashboardAPI
-      .getOrder(orderId)
-      .then(({ data }) => setOrder(data))
-      .catch(() => { })
-      .finally(() => setLoading(false));
-  }, [orderId]);
+    },
+  });
+  const invoiceBusy = invoice.isPending;
+  const invoiceError = invoice.isError
+    ? "دانلود فاکتور با خطا مواجه شد. لطفاً دوباره تلاش کنید."
+    : "";
 
   return (
     <div
@@ -190,7 +176,7 @@ const OrderDetailModal = ({ orderId, onClose }) => {
               <button
                 type="button"
                 data-testid="download-invoice"
-                onClick={handleDownloadInvoice}
+                onClick={() => invoice.mutate()}
                 disabled={invoiceBusy}
                 aria-busy={invoiceBusy}
                 className="ms-auto text-sm font-medium text-teal-700 hover:text-teal-900 disabled:opacity-50 flex items-center gap-1"
@@ -299,32 +285,32 @@ const OrderDetailModal = ({ orderId, onClose }) => {
   );
 };
 
+const PAGE_SIZE = 8;
+
 // ─── Main component ───────────────────────────────────────────────────────────
 const OrdersTab = () => {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const searchTimeout = useRef(null);
 
-  const fetchOrders = useCallback(() => {
-    setLoading(true);
-    dashboardAPI
-      .getOrders({ page, search, status: statusFilter || undefined, page_size: 8 })
-      .then(({ data }) => {
-        setOrders(data.results ?? data);
-        if (data.count) {
-          setTotalPages(Math.ceil(data.count / 8));
-        }
-      })
-      .catch(() => { })
-      .finally(() => setLoading(false));
-  }, [page, search, statusFilter]);
-
-  useEffect(() => { fetchOrders(); }, [fetchOrders]);
+  const params = { page, search, status: statusFilter || undefined, page_size: PAGE_SIZE };
+  const ordersQuery = useQuery({
+    queryKey: queryKeys.orders.list(params),
+    queryFn: () =>
+      dashboardAPI.getOrders(params).then(({ data }) => ({
+        results: data.results ?? data,
+        count: data.count ?? 0,
+      })),
+    // Keeps the pagination bar in place while the next page loads.
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+  const orders = ordersQuery.data?.results ?? [];
+  const totalPages = Math.ceil((ordersQuery.data?.count ?? 0) / PAGE_SIZE);
+  const loading = ordersQuery.isPending || ordersQuery.isPlaceholderData;
+  const loadFailed = ordersQuery.isError && !ordersQuery.data;
 
   const handleSearch = (e) => {
     clearTimeout(searchTimeout.current);
@@ -376,6 +362,13 @@ const OrdersTab = () => {
           {[...Array(3)].map((_, i) => (
             <div key={i} className="h-24 bg-gray-100 rounded-xl animate-pulse" />
           ))}
+        </div>
+      ) : loadFailed ? (
+        <div role="alert" className="text-center py-16 text-gray-500">
+          <p className="mb-3">Could not load your orders.</p>
+          <button type="button" onClick={() => ordersQuery.refetch()} className="text-teal-600 underline">
+            Try again
+          </button>
         </div>
       ) : orders.length === 0 ? (
         <div className="text-center py-16 text-gray-400">

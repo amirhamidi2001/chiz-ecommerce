@@ -2,7 +2,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { vi } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 import Login from '../pages/Login';
 import api, { setTokens, parseErrors, authAPI } from '../services/api';
@@ -445,4 +445,90 @@ describe('Login page — phone/OTP: code-entry step', () => {
 
     vi.useRealTimers();
   }, 30000);
+});
+
+// ─── react-hook-form migration (Task 29.1.3.3) ─────────────────────────────
+
+describe('Login page — client format errors and server errors', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const toCodeStep = async (user) => {
+    authAPI.requestOtp.mockResolvedValue({ data: {} });
+    renderLogin();
+    await goToPhoneStep(user);
+    await user.type(screen.getByPlaceholderText('09123456789'), '09123456789');
+    await user.click(screen.getByRole('button', { name: /send code/i }));
+    return screen.findByPlaceholderText('••••••');
+  };
+  const verify = (user) => user.click(screen.getByRole('button', { name: /^verify$/i }));
+  const rejectVerify = (code) => {
+    mockLoginWithOtp.mockRejectedValue({ response: { status: 400, data: { code } } });
+    parseErrors.mockReturnValue({ code });
+  };
+
+  it('email login: shows both format errors and does not call login()', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+    await fillLoginForm(user, 'not-an-email', 'x');
+    await user.clear(screen.getByPlaceholderText('Password'));
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(screen.getByText('Password is required.')).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('phone: a server field error appears under the input', async () => {
+    const user = userEvent.setup();
+    authAPI.requestOtp.mockRejectedValue({ response: { status: 400 } });
+    parseErrors.mockReturnValue({ phone_number: 'Server says no.' });
+    renderLogin();
+    await goToPhoneStep(user);
+    await user.type(screen.getByPlaceholderText('09123456789'), '09123456789');
+    await user.click(screen.getByRole('button', { name: /send code/i }));
+
+    expect(await screen.findByText('Server says no.')).toBeInTheDocument();
+  });
+
+  it('code: a short code shows the format error and never reaches the server', async () => {
+    const user = userEvent.setup();
+    const input = await toCodeStep(user);
+    await user.type(input, '123');
+    await verify(user);
+
+    expect(await screen.findByText('Enter the 6-digit code.')).toBeInTheDocument();
+    expect(mockLoginWithOtp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Incorrect code.',
+    'This code has expired. Please request a new one.',
+    'Too many incorrect attempts. Please request a new code.',
+    'No pending verification code found for this number. Please request a new one.',
+  ])('code: shows the server message "%s", and clears it on edit', async (serverMessage) => {
+    const user = userEvent.setup();
+    const input = await toCodeStep(user);
+    rejectVerify(serverMessage);
+    await user.type(input, '123456');
+    await verify(user);
+
+    expect(await screen.findByText(serverMessage)).toBeInTheDocument();
+    expect(screen.queryByText('Enter the 6-digit code.')).not.toBeInTheDocument();
+    await user.type(input, '{Backspace}');
+    expect(screen.queryByText(serverMessage)).not.toBeInTheDocument();
+  });
+
+  it('code: accepts Persian keyboard digits and drops everything else', async () => {
+    const user = userEvent.setup();
+    mockLoginWithOtp.mockResolvedValue({ isNewUser: false });
+    const input = await toCodeStep(user);
+    await user.type(input, '۱۲a۳۴۵۶');
+    expect(input).toHaveValue('123456');
+    await verify(user);
+
+    await waitFor(() =>
+      expect(mockLoginWithOtp).toHaveBeenCalledWith('09123456789', '123456'));
+  });
 });

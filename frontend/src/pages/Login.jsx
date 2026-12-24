@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useController, useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { setTokens, parseErrors, authAPI } from '../services/api';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
-
-// Basic UX-nicety check matching the backend's local Iranian mobile
-// format (09XXXXXXXXX, 11 digits). This is NOT a security boundary —
-// it only catches obvious typos before hitting the API; the backend
-// remains the source of truth for validation.
-const IRANIAN_PHONE_REGEX = /^09\d{9}$/;
+import { loginSchema, otpCodeSchema, otpPhoneSchema } from '../schemas/auth';
+import { toWesternDigits } from '../utils/numerals';
 
 // ─── Reusable micro-components ─────────────────────────────────────────────
 const FieldError = ({ msg }) =>
@@ -74,9 +72,17 @@ const formatCountdown = (totalSeconds) => {
 // exactly one call site, and this component keeps that call site in the
 // parent rather than duplicating it here.
 const OTPCodeStep = ({ phoneNumber, onSubmitCode, onVerified, onBack }) => {
-  const [code, setCode] = useState('');
-  const [codeError, setCodeError] = useState('');
-  const [verifying, setVerifying] = useState(false);
+  const {
+    control, handleSubmit, setValue, setError, clearErrors,
+    formState: { errors, isSubmitting: verifying },
+  } = useForm({
+    resolver: zodResolver(otpCodeSchema),
+    defaultValues: { code: '' },
+    reValidateMode: 'onSubmit',
+  });
+  const { field: codeField } = useController({ name: 'code', control });
+  // One slot under the input: the schema's format error, or the server's verdict.
+  const codeError = errors.code?.message;
 
   const [secondsLeft, setSecondsLeft] = useState(OTP_RESEND_COOLDOWN_SECONDS);
   const [resending, setResending] = useState(false);
@@ -91,33 +97,24 @@ const OTPCodeStep = ({ phoneNumber, onSubmitCode, onVerified, onBack }) => {
     return () => clearTimeout(id);
   }, [secondsLeft]);
 
-  const handleVerify = async (e) => {
-    e.preventDefault();
-    setCodeError('');
-
-    if (!/^\d{6}$/.test(code)) {
-      setCodeError('Enter the 6-digit code.');
-      return;
-    }
-
-    setVerifying(true);
+  const handleVerify = async ({ code }) => {
     try {
       const result = await onSubmitCode(code);
       onVerified(result);
     } catch (err) {
-      const errors = parseErrors(err);
+      const serverErrors = parseErrors(err);
       // OTPVerifyView returns { code: "<specific message>" } for every
       // failure mode — not-found, expired, max-attempts, or wrong code
       // (Task 2.3.1.2) — and the message text itself already tells the
       // user what to do next (e.g. "...please request a new one."), so
       // surfacing it verbatim is enough; no need for a separate generic
       // fallback per failure type.
-      setCodeError(
-        errors.code || errors.detail || errors.non_field_errors ||
-        'Verification failed. Please try again.'
-      );
-    } finally {
-      setVerifying(false);
+      setError('code', {
+        type: 'server',
+        message:
+          serverErrors.code || serverErrors.detail || serverErrors.non_field_errors ||
+          'Verification failed. Please try again.',
+      });
     }
   };
 
@@ -129,15 +126,15 @@ const OTPCodeStep = ({ phoneNumber, onSubmitCode, onVerified, onBack }) => {
     try {
       await authAPI.requestOtp(phoneNumber);
       setSecondsLeft(OTP_RESEND_COOLDOWN_SECONDS);
-      setCode('');
-      setCodeError('');
+      setValue('code', '');
+      clearErrors('code');
       setResendSuccess(true);
     } catch (err) {
-      const errors = parseErrors(err);
+      const serverErrors = parseErrors(err);
       setResendError(
         err.response?.status === 429
-          ? errors.detail || 'Please wait before requesting another code.'
-          : errors.detail || errors.non_field_errors || 'Could not resend code. Please try again.'
+          ? serverErrors.detail || 'Please wait before requesting another code.'
+          : serverErrors.detail || serverErrors.non_field_errors || 'Could not resend code. Please try again.'
       );
     } finally {
       setResending(false);
@@ -157,7 +154,7 @@ const OTPCodeStep = ({ phoneNumber, onSubmitCode, onVerified, onBack }) => {
       <AlertBanner msg={resendError} />
       <AlertBanner msg={resendSuccess ? 'A new code has been sent.' : ''} type="success" />
 
-      <form onSubmit={handleVerify} noValidate>
+      <form onSubmit={handleSubmit(handleVerify)} noValidate>
         <div className="relative mb-4">
           <i className="bi bi-shield-lock absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
           <input
@@ -165,10 +162,11 @@ const OTPCodeStep = ({ phoneNumber, onSubmitCode, onVerified, onBack }) => {
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
-            value={code}
+            {...codeField}
             onChange={(e) => {
-              setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
-              if (codeError) setCodeError('');
+              // Digits only; Persian/Arabic keyboards type their own, so convert first.
+              codeField.onChange(toWesternDigits(e.target.value).replace(/\D/g, '').slice(0, 6));
+              clearErrors('code');
             }}
             className={`w-full border rounded-lg ps-10 pe-3 py-3 text-center text-lg tracking-[0.5em] focus:outline-none focus:border-teal-500 transition ${codeError ? 'border-red-400' : 'border-gray-300'}`}
             placeholder="••••••"
@@ -231,31 +229,26 @@ const Login = () => {
   }, [searchParams]);
 
   // ── Login ────────────────────────────────────────────────────────────────
-  const [loginData, setLoginData] = useState({ email: '', password: '', remember: false });
-  const [loginErrors, setLoginErrors] = useState({});
-  const [loginLoading, setLoginLoading] = useState(false);
+  const loginForm = useForm({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '', remember: false },
+    reValidateMode: 'onSubmit',
+  });
+  const loginErrors = loginForm.formState.errors;
+  const loginLoading = loginForm.formState.isSubmitting;
   const [showLoginPw, setShowLoginPw] = useState(false);
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setLoginErrors({});
-    setLoginLoading(true);
+  const handleLogin = async ({ email, password }) => {
     try {
       // FIX: use context login() — it stores tokens AND sets AuthContext.user
       // before we navigate, so ProtectedRoute sees isAuthenticated = true.
-      await login({
-        email: loginData.email,
-        password: loginData.password,
-      });
+      await login({ email, password });
       navigate('/account');
     } catch (err) {
       const errors = parseErrors(err);
-      setLoginErrors({
-        non_field_errors:
-          errors.detail || errors.non_field_errors || 'Invalid email or password.',
+      loginForm.setError('root.server', {
+        message: errors.detail || errors.non_field_errors || 'Invalid email or password.',
       });
-    } finally {
-      setLoginLoading(false);
     }
   };
 
@@ -326,46 +319,38 @@ const Login = () => {
   // code-entry UI is built in Task 2.3.2.2). A local state toggle is
   // sufficient for a 2-step flow; no routing needed.
   const [phoneStep, setPhoneStep] = useState('phone');
+  // The number a code was sent to; the code step verifies and resends against it.
   const [phone, setPhone] = useState('');
-  const [phoneErrors, setPhoneErrors] = useState({});
-  const [phoneLoading, setPhoneLoading] = useState(false);
+  const phoneForm = useForm({
+    resolver: zodResolver(otpPhoneSchema),
+    defaultValues: { phoneNumber: '' },
+    reValidateMode: 'onSubmit',
+  });
+  const phoneErrors = phoneForm.formState.errors;
+  const phoneLoading = phoneForm.formState.isSubmitting;
 
-  const handlePhoneSubmit = async (e) => {
-    e.preventDefault();
-    setPhoneErrors({});
-
-    if (!IRANIAN_PHONE_REGEX.test(phone)) {
-      setPhoneErrors({
-        phone_number: 'Enter a valid mobile number (e.g. 09123456789).',
-      });
-      return;
-    }
-
-    setPhoneLoading(true);
+  const handlePhoneSubmit = async ({ phoneNumber }) => {
     try {
-      await authAPI.requestOtp(phone);
+      await authAPI.requestOtp(phoneNumber);
+      setPhone(phoneNumber);
       setPhoneStep('code');
     } catch (err) {
       const errors = parseErrors(err);
       if (err.response?.status === 429) {
         // Covers both the service-level resend cooldown and the
         // DRF-level throttle — both return { detail: "..." } on a 429.
-        setPhoneErrors({
-          non_field_errors:
-            errors.detail || 'Please wait before requesting another code.',
+        phoneForm.setError('root.server', {
+          message: errors.detail || 'Please wait before requesting another code.',
         });
+      } else if (errors.phone_number) {
+        // 400: field-level validation error from OTPRequestSerializer.
+        phoneForm.setError('phoneNumber', { type: 'server', message: errors.phone_number });
       } else {
-        // 400: field-level validation error from OTPRequestSerializer,
-        // e.g. { phone_number: "Enter a valid Iranian mobile number..." }
-        setPhoneErrors({
-          phone_number: errors.phone_number,
-          non_field_errors: !errors.phone_number
-            ? errors.detail || errors.non_field_errors || 'Something went wrong. Please try again.'
-            : undefined,
+        phoneForm.setError('root.server', {
+          message:
+            errors.detail || errors.non_field_errors || 'Something went wrong. Please try again.',
         });
       }
-    } finally {
-      setPhoneLoading(false);
     }
   };
 
@@ -400,22 +385,21 @@ const Login = () => {
                     <p className="text-gray-500 text-sm mt-1">Sign in to your account</p>
                   </div>
 
-                  <AlertBanner msg={loginErrors.non_field_errors} />
+                  <AlertBanner msg={loginErrors.root?.server?.message} />
 
-                  <form onSubmit={handleLogin} noValidate>
+                  <form onSubmit={loginForm.handleSubmit(handleLogin)} noValidate>
                     {/* Email */}
                     <div className="relative mb-4">
                       <i className="bi bi-envelope absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                       <input
                         type="email"
-                        value={loginData.email}
-                        onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
+                        {...loginForm.register('email')}
                         className={`w-full border rounded-lg ps-10 pe-3 py-3 focus:outline-none focus:border-teal-500 transition ${loginErrors.email ? 'border-red-400' : 'border-gray-300'}`}
                         placeholder="Email address"
                         autoComplete="email"
                         required
                       />
-                      <FieldError msg={loginErrors.email} />
+                      <FieldError msg={loginErrors.email?.message} />
                     </div>
 
                     {/* Password */}
@@ -423,22 +407,21 @@ const Login = () => {
                       <i className="bi bi-lock absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                       <input
                         type={showLoginPw ? 'text' : 'password'}
-                        value={loginData.password}
-                        onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
-                        className="w-full border border-gray-300 rounded-lg ps-10 pe-10 py-3 focus:outline-none focus:border-teal-500 transition"
+                        {...loginForm.register('password')}
+                        className={`w-full border rounded-lg ps-10 pe-10 py-3 focus:outline-none focus:border-teal-500 transition ${loginErrors.password ? 'border-red-400' : 'border-gray-300'}`}
                         placeholder="Password"
                         autoComplete="current-password"
                         required
                       />
                       <PwToggle show={showLoginPw} onToggle={() => setShowLoginPw(!showLoginPw)} />
+                      <FieldError msg={loginErrors.password?.message} />
                     </div>
 
                     <div className="flex justify-between items-center mb-6 text-sm">
                       <label className="flex items-center gap-2 cursor-pointer select-none">
                         <input
                           type="checkbox"
-                          checked={loginData.remember}
-                          onChange={(e) => setLoginData({ ...loginData, remember: e.target.checked })}
+                          {...loginForm.register('remember')}
                           className="rounded text-teal-600 focus:ring-teal-500"
                         />
                         <span className="text-gray-600">Remember me</span>
@@ -470,7 +453,7 @@ const Login = () => {
 
                     <button
                       type="button"
-                      onClick={() => { setActiveForm('phone'); setPhoneStep('phone'); setPhoneErrors({}); }}
+                      onClick={() => { setActiveForm('phone'); setPhoneStep('phone'); phoneForm.clearErrors(); }}
                       className="w-full border border-gray-300 text-gray-700 py-3 rounded-lg font-semibold hover:bg-gray-50 transition flex items-center justify-center gap-2 mt-3"
                     >
                       <i className="bi bi-phone" /> Continue with Phone
@@ -645,22 +628,21 @@ const Login = () => {
                         </p>
                       </div>
 
-                      <AlertBanner msg={phoneErrors.non_field_errors} />
+                      <AlertBanner msg={phoneErrors.root?.server?.message} />
 
-                      <form onSubmit={handlePhoneSubmit} noValidate>
+                      <form onSubmit={phoneForm.handleSubmit(handlePhoneSubmit)} noValidate>
                         <div className="relative mb-4">
                           <i className="bi bi-phone absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                           <input
                             type="tel"
                             inputMode="numeric"
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value.trim())}
-                            className={`w-full border rounded-lg ps-10 pe-3 py-3 focus:outline-none focus:border-teal-500 transition ${phoneErrors.phone_number ? 'border-red-400' : 'border-gray-300'}`}
+                            {...phoneForm.register('phoneNumber')}
+                            className={`w-full border rounded-lg ps-10 pe-3 py-3 focus:outline-none focus:border-teal-500 transition ${phoneErrors.phoneNumber ? 'border-red-400' : 'border-gray-300'}`}
                             placeholder="09123456789"
                             autoComplete="tel"
                             required
                           />
-                          <FieldError msg={phoneErrors.phone_number} />
+                          <FieldError msg={phoneErrors.phoneNumber?.message} />
                         </div>
 
                         <button
@@ -686,7 +668,7 @@ const Login = () => {
                   {phoneStep === 'code' && (
                     <OTPCodeStep
                       phoneNumber={phone}
-                      onBack={() => { setPhoneStep('phone'); setPhoneErrors({}); }}
+                      onBack={() => { setPhoneStep('phone'); phoneForm.clearErrors(); }}
                       onSubmitCode={(code) => loginWithOtp(phone, code)}
                       onVerified={({ isNewUser }) => {
                         // New phone-only accounts have no first/last name

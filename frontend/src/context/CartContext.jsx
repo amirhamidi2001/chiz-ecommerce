@@ -1,5 +1,8 @@
 // src/context/CartContext.jsx
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useEffect, useCallback } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../queries/queryKeys';
+import { refreshCartQuery, resetUserQueries } from '../queries/cartCache';
 import { normalizeCart } from '../utils/cartShape';
 import { trackAddToCart } from '../utils/analytics';
 import {
@@ -27,63 +30,86 @@ const CartContext = createContext(null);
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
 export const CartProvider = ({ children }) => {
-    const [cart, setCartRaw] = useState(null);    // full cart object from API
-    // Every payload goes through normalizeCart (see utils/cartShape.js): the API nests the
-    // product inside `variant`, the pages read `item.product`.
-    const setCart = useCallback((data) => setCartRaw(normalizeCart(data)), []);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(null);
+    const queryClient = useQueryClient();
 
+    // No auth gate: the backend returns a valid (possibly empty) cart for anonymous sessions
+    // too (Task 5.1.1.2). Login/logout reset this query from AuthContext.
+    const cartQuery = useQuery({
+        queryKey: queryKeys.cart.current,
+        // Every payload goes through normalizeCart (see utils/cartShape.js): the API nests the
+        // product inside `variant`, the pages read `item.product`.
+        queryFn: () => getCart().then((res) => normalizeCart(res.data)),
+        // Coupon validity, prices and stock can change server-side at any time.
+        staleTime: 0,
+    });
+
+    const cart = cartQuery.data ?? null;
     // Total unit count used for the header badge
     const cartCount = cart?.total_items ?? 0;
+    // isPending, not isLoading (queryKeys.js rule 8): true only while there is no cart to show,
+    // so background refetches never swap a page for its skeleton.
+    const loading = cartQuery.isPending;
+    // Rule 9: a failed background refetch keeps the last good cart on screen.
+    // 401 is handled by the axios interceptor (redirect to /login).
+    const error =
+        cartQuery.isError && !cartQuery.data && cartQuery.error?.response?.status !== 401
+            ? 'Failed to load cart.'
+            : null;
 
-    // ── Fetch full cart from API ───────────────────────────────────────────────
-    const fetchCart = useCallback(async () => {
-        // No auth gate: the backend returns a valid (possibly empty) cart
-        // for anonymous sessions too (Task 5.1.1.2), so this runs
-        // unconditionally for every visitor.
-        setLoading(true);
-        setError(null);
-        try {
-            const { data } = await getCart();
-            setCart(data);
-        } catch (err) {
-            // 401 is handled by the axios interceptor (redirect to /login)
-            if (err.response?.status !== 401) {
-                setError('Failed to load cart.');
-            }
-        } finally {
-            setLoading(false);
-        }
-    }, []);
+    // After a write made elsewhere: discard any older request and refetch.
+    const invalidateCart = useCallback(() => refreshCartQuery(queryClient), [queryClient]);
+    // Page mount / Retry: nothing was written, so an in-flight request is good enough.
+    const revalidateCart = useCallback(
+        () => queryClient.invalidateQueries(
+            { queryKey: queryKeys.cart.current },
+            { cancelRefetch: false },
+        ),
+        [queryClient],
+    );
 
-    // ── Silent refetch ────────────────────────────────────────────────────────
-    // Same request as fetchCart but leaves `loading`/`error` alone, so pages
-    // that swap their content for a skeleton while loading don't flash after
-    // an action that merely changed the cart's totals (applying a coupon).
-    // Returns whether the cart was refreshed; never throws.
-    const refreshCart = useCallback(async () => {
-        try {
-            const { data } = await getCart();
-            setCart(data);
-            return true;
-        } catch {
-            return false;
-        }
-    }, []);
-
-    // Fetch cart on mount and whenever the user logs in/out
+    // Login/logout in ANOTHER tab: AuthContext's methods did not run in this one.
     useEffect(() => {
-        fetchCart();
+        const onStorage = (e) => {
+            if (e.key !== 'access_token') return;
+            // A token appearing or disappearing is a new identity; a changed value is a refresh.
+            if (!e.oldValue || !e.newValue) resetUserQueries(queryClient);
+            else invalidateCart();
+        };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+    }, [queryClient, invalidateCart]);
 
-        const onAuthChange = () => fetchCart();
-        window.addEventListener('auth-change', onAuthChange);
-        window.addEventListener('storage', (e) => {
-            if (e.key === 'access_token') fetchCart();
-        });
+    // ── Writes ────────────────────────────────────────────────────────────────
+    // add/update/remove/clear answer with the new cart; the coupon endpoints do not.
+    const syncFromResponse = (res) => refreshCartQuery(queryClient, res.data);
 
-        return () => window.removeEventListener('auth-change', onAuthChange);
-    }, [fetchCart]);
+    const addMutation = useMutation({
+        mutationFn: ({ variantId, quantity }) => addToCart(variantId, quantity),
+        onSuccess: (res, { variantId, quantity }) => {
+            trackAddToCart(res.data, variantId, quantity);
+            return syncFromResponse(res);
+        },
+    });
+    const updateMutation = useMutation({
+        mutationFn: ({ itemId, quantity }) => updateCartItem(itemId, quantity),
+        onSuccess: syncFromResponse,
+    });
+    const removeMutation = useMutation({
+        mutationFn: (itemId) => removeCartItem(itemId),
+        onSuccess: syncFromResponse,
+    });
+    const clearMutation = useMutation({
+        mutationFn: () => clearCart(),
+        onSuccess: syncFromResponse,
+    });
+    const applyCouponMutation = useMutation({
+        mutationFn: (code) => applyCouponRequest(code),
+        onSuccess: invalidateCart,
+    });
+    const removeCouponMutation = useMutation({
+        mutationFn: () => removeCouponRequest(),
+        onSuccess: invalidateCart,
+    });
 
     // ── Add item ──────────────────────────────────────────────────────────────
     // Anonymous add-to-cart works now (Task 5.1.1.2) — no auth gate, no
@@ -91,9 +117,7 @@ export const CartProvider = ({ children }) => {
     // the backend resolves the correct cart (user- or session-based) itself.
     const handleAddToCart = async (variantId, quantity = 1) => {
         try {
-            const { data } = await addToCart(variantId, quantity);
-            setCart(data);
-            trackAddToCart(data, variantId, quantity);
+            await addMutation.mutateAsync({ variantId, quantity });
             return { success: true, message: 'Item added to cart!' };
         } catch (err) {
             const msg =
@@ -108,8 +132,7 @@ export const CartProvider = ({ children }) => {
     // ── Update quantity ───────────────────────────────────────────────────────
     const handleUpdateItem = async (itemId, quantity) => {
         try {
-            const { data } = await updateCartItem(itemId, quantity);
-            setCart(data);
+            await updateMutation.mutateAsync({ itemId, quantity });
             return { success: true };
         } catch (err) {
             const msg = err.response?.data?.quantity || 'Failed to update quantity.';
@@ -120,8 +143,7 @@ export const CartProvider = ({ children }) => {
     // ── Remove item ───────────────────────────────────────────────────────────
     const handleRemoveItem = async (itemId) => {
         try {
-            const { data } = await removeCartItem(itemId);
-            setCart(data);
+            await removeMutation.mutateAsync(itemId);
             return { success: true };
         } catch (err) {
             return { success: false, message: 'Failed to remove item.' };
@@ -131,8 +153,7 @@ export const CartProvider = ({ children }) => {
     // ── Clear cart ────────────────────────────────────────────────────────────
     const handleClearCart = async () => {
         try {
-            const { data } = await clearCart();
-            setCart(data);
+            await clearMutation.mutateAsync();
             return { success: true };
         } catch (err) {
             return { success: false, message: 'Failed to clear cart.' };
@@ -140,34 +161,27 @@ export const CartProvider = ({ children }) => {
     };
 
     // ── Coupon ────────────────────────────────────────────────────────────────
-    // The apply/remove endpoints don't return a cart, so refetch it: the
-    // backend recomputes coupon_code / coupon_discount / coupon_error (and
-    // the page's displayed total follows) — nothing is derived client-side.
-    // If that refetch fails the coupon change itself still succeeded, so
-    // report success rather than a misleading failure.
     const handleApplyCoupon = async (code) => {
         try {
-            await applyCouponRequest(code);
+            await applyCouponMutation.mutateAsync(code);
         } catch (err) {
             return {
                 success: false,
                 message: couponErrorMessage(err, 'Could not apply coupon. Please try again.'),
             };
         }
-        await refreshCart();
         return { success: true };
     };
 
     const handleRemoveCoupon = async () => {
         try {
-            await removeCouponRequest();
+            await removeCouponMutation.mutateAsync();
         } catch (err) {
             return {
                 success: false,
                 message: couponErrorMessage(err, 'Could not remove coupon. Please try again.'),
             };
         }
-        await refreshCart();
         return { success: true };
     };
 
@@ -176,8 +190,8 @@ export const CartProvider = ({ children }) => {
         cartCount,
         loading,
         error,
-        fetchCart,
-        refreshCart,
+        invalidateCart,
+        revalidateCart,
         addToCart: handleAddToCart,
         updateItem: handleUpdateItem,
         removeItem: handleRemoveItem,

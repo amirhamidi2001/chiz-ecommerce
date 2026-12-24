@@ -173,7 +173,7 @@ function App({ queryClient = defaultQueryClient }) {
             {/*
               WishlistProvider is nested inside AuthProvider so it can react to
               auth-change events dispatched by AuthContext on login/logout.
-              CartProvider follows the same pattern.
+              CartContext instead has its query reset by AuthContext (queries/cartCache.js).
             */}
             {/* NotificationProvider reads auth state, so it sits inside AuthProvider. */}
             <NotificationProvider>

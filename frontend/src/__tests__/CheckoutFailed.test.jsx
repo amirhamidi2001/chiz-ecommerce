@@ -9,7 +9,7 @@ const mockFetchCart = vi.fn();
 let mockCartCount = 0;
 
 vi.mock('../context/CartContext', () => ({
-  useCart: () => ({ cartCount: mockCartCount, fetchCart: mockFetchCart }),
+  useCart: () => ({ cartCount: mockCartCount, revalidateCart: mockFetchCart }),
 }));
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

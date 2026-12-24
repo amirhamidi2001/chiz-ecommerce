@@ -3,19 +3,18 @@
 // on purpose (the sibling OrdersTab tests stub it out).
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../services/api', () => ({
   dashboardAPI: { getOrders: vi.fn(), getOrder: vi.fn() },
 }));
 vi.mock('../utils/download', () => ({ saveBlob: vi.fn() }));
-// OrdersTab's Reorder button needs the cart context and a router.
-vi.mock('../context/CartContext', () => ({ useCart: () => ({ refreshCart: vi.fn() }) }));
 
 import OrdersTab from '../components/OrdersTab';
 import { dashboardAPI } from '../services/api';
 import { ORDER_CANCELLED_MESSAGE_FA } from '../constants/orderStatus';
+import { renderWithQuery } from './queryTestUtils';
 
 const baseOrder = {
   id: 7,
@@ -56,7 +55,7 @@ const openModal = async (overrides = {}) => {
   });
   dashboardAPI.getOrder.mockResolvedValue({ data: order });
   const user = userEvent.setup();
-  render(<MemoryRouter><OrdersTab /></MemoryRouter>);
+  renderWithQuery(<MemoryRouter><OrdersTab /></MemoryRouter>);
   await user.click(await screen.findByText(/view details/i));
   await screen.findByText(`Order ${order.order_number}`);
   return user;
@@ -69,7 +68,7 @@ describe('OrdersTab — Toman formatting (fmt -> formatToman)', () => {
     dashboardAPI.getOrders.mockResolvedValue({
       data: { count: 1, results: [{ ...baseOrder, items_count: 1 }] },
     });
-    render(<MemoryRouter><OrdersTab /></MemoryRouter>);
+    renderWithQuery(<MemoryRouter><OrdersTab /></MemoryRouter>);
     // 644,900 Rial = 64,490 Toman. The old USD fmt() printed "$644,900.00".
     expect(await screen.findByText('64,490 تومان')).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();

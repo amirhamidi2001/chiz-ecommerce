@@ -54,7 +54,7 @@ const CollapsibleCard = ({ icon, title, children }) => {
 const OrderConfirmation = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { fetchCart } = useCart();
+  const { revalidateCart } = useCart();
 
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -67,7 +67,7 @@ const OrderConfirmation = () => {
     }
   }, []);
 
-  // Fetch order + refresh cart count (cart was cleared after checkout)
+  // Fetch order + revalidate cart (cleared server-side on confirmed payment)
   useEffect(() => {
     if (!id) {
       navigate('/');
@@ -80,8 +80,8 @@ const OrderConfirmation = () => {
       try {
         const { data } = await getOrderDetail(id);
         setOrder(data);
-        // Refresh cart badge (cart was cleared when order was placed)
-        fetchCart();
+        // Cart badge: the cart is cleared once payment is confirmed
+        revalidateCart();
       } catch (err) {
         if (err.response?.status === 404) {
           setError('Order not found.');

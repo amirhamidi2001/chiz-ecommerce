@@ -20,7 +20,14 @@ export default defineConfig({
           includeDependenciesRecursively: false,
           groups: [
             {
-              // All third-party code in one chunk: it changes only when package-lock.json does,
+              // Form libraries: only lazy pages import them, so they must stay out of 'vendor',
+              // which every page loads up front (it would break check-bundle's budget).
+              name: 'forms',
+              test: /[\\/]node_modules[\\/](react-hook-form|@hookform|@standard-schema|zod)[\\/]/,
+              priority: 30,
+            },
+            {
+              // All other third-party code in one chunk: it changes only when package-lock.json does,
               // so it stays cached across releases. No dependency is admin-only today (admin code
               // imports just react and react-router-dom), so there is no separate admin vendor chunk.
               name: 'vendor',

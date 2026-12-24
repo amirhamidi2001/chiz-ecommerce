@@ -56,7 +56,7 @@ const defaultUseCartValue = {
     cart: null,
     loading: false,
     error: null,
-    fetchCart: vi.fn(),
+    revalidateCart: vi.fn(),
     updateItem: vi.fn(),
     removeItem: vi.fn(),
     clearCart: vi.fn(),
@@ -78,7 +78,7 @@ const setupAuthenticated = (cartOverrides = {}, contextOverrides = {}) => {
     const value = {
         ...defaultUseCartValue,
         cart: makeCart(cartOverrides),
-        fetchCart: vi.fn(),
+        revalidateCart: vi.fn(),
         updateItem: vi.fn().mockResolvedValue({ success: true }),
         removeItem: vi.fn().mockResolvedValue({ success: true }),
         clearCart: vi.fn().mockResolvedValue({ success: true }),
@@ -124,14 +124,14 @@ describe('Cart', () => {
             expect(mockNavigate).not.toHaveBeenCalled();
         });
 
-        it('calls fetchCart on mount when authenticated', () => {
-            const fetchCart = vi.fn();
+        it('calls revalidateCart on mount when authenticated', () => {
+            const revalidateCart = vi.fn();
             isAuthenticated.mockReturnValue(true);
-            useCart.mockReturnValue({ ...defaultUseCartValue, fetchCart });
+            useCart.mockReturnValue({ ...defaultUseCartValue, revalidateCart });
 
             renderCart();
 
-            expect(fetchCart).toHaveBeenCalledTimes(1);
+            expect(revalidateCart).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -737,23 +737,23 @@ describe('Cart', () => {
             expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
         });
 
-        it('calls fetchCart when the Retry button is clicked', async () => {
+        it('calls revalidateCart when the Retry button is clicked', async () => {
             const user = userEvent.setup();
-            const fetchCart = vi.fn();
+            const revalidateCart = vi.fn();
             isAuthenticated.mockReturnValue(true);
             useCart.mockReturnValue({
                 ...defaultUseCartValue,
                 error: 'Network error',
                 cart: null,
-                fetchCart,
+                revalidateCart,
             });
 
             renderCart();
 
             await user.click(screen.getByRole('button', { name: /retry/i }));
 
-            // fetchCart is called once on mount, and once on retry
-            expect(fetchCart).toHaveBeenCalledTimes(2);
+            // revalidateCart is called once on mount, and once on retry
+            expect(revalidateCart).toHaveBeenCalledTimes(2);
         });
 
         it('does not show the error banner when there is no error', () => {

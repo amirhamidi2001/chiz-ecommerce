@@ -1,8 +1,9 @@
 // src/components/WishlistTab.jsx
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { refreshCartQuery } from '../queries/cartCache';
 import { useWishlist } from '../context/WishlistContext';
-import { useCart } from '../context/CartContext';
 import { dashboardAPI } from '../services/api';
 import VariantPicker from './VariantPicker';
 import { formatToman } from '../utils/money';
@@ -54,7 +55,24 @@ const WishlistTab = () => {
     refreshWishlist,
   } = useWishlist();
 
-  const { refreshCart } = useCart();
+  const queryClient = useQueryClient();
+
+  // Both moves write the cart. So does learning our lists are stale (sold-out pick, or the
+  // item was moved in another tab), hence the onError branch.
+  const syncCart = () => refreshCartQuery(queryClient);
+  const onMoveError = (err) => {
+    const { status, data } = err.response ?? {};
+    if (status === 404 || (status === 400 && data?.variant_id)) return syncCart();
+  };
+  const moveMutation = useMutation({
+    mutationFn: ({ itemId, variantId }) => dashboardAPI.moveWishlistItemToCart(itemId, variantId),
+    onSuccess: syncCart,
+    onError: onMoveError,
+  });
+  const moveAllMutation = useMutation({
+    mutationFn: () => dashboardAPI.moveAllWishlistToCart(),
+    onSuccess: syncCart,
+  });
 
   // Per-item loading flags
   const [removing, setRemoving] = useState(null);       // wishlist item id
@@ -86,8 +104,6 @@ const WishlistTab = () => {
 
   // ── Both lists changed (the item left one and entered the other) ──────────
   // Silent refetches, so neither list flashes a loading state.
-  const refreshBoth = () => Promise.all([refreshWishlist(), refreshCart()]);
-
   const forgetPending = (itemId) => {
     setChoices((prev) => {
       const { [itemId]: _gone, ...rest } = prev;
@@ -113,10 +129,10 @@ const WishlistTab = () => {
   const moveItem = async (itemId, productName, variantId) => {
     setMoving(itemId);
     try {
-      await dashboardAPI.moveWishlistItemToCart(itemId, variantId);
+      await moveMutation.mutateAsync({ itemId, variantId });
       forgetPending(itemId);
       showToast(`${productName} moved to cart!`);
-      await refreshBoth();
+      await refreshWishlist();
     } catch (err) {
       const status = err.response?.status;
       const data = err.response?.data;
@@ -127,12 +143,12 @@ const WishlistTab = () => {
         // replacement: drop the picker so the next click fetches fresh choices.
         forgetPending(itemId);
         showToast(BAD_VARIANT_MESSAGE, 'error');
-        await refreshBoth();
+        await refreshWishlist();
       } else if (status === 404) {
         // Already moved elsewhere (another tab) — the lists are just stale.
         forgetPending(itemId);
         showToast('That item is no longer on your wishlist.', 'error');
-        await refreshBoth();
+        await refreshWishlist();
       } else {
         showToast(data?.detail || 'Could not move item to cart', 'error');
       }
@@ -145,7 +161,7 @@ const WishlistTab = () => {
   const handleMoveAll = async () => {
     setMovingAll(true);
     try {
-      const { data } = await dashboardAPI.moveAllWishlistToCart();
+      const { data } = await moveAllMutation.mutateAsync();
       setSummary({
         moved: data.moved,
         needsSelection: data.needs_selection,
@@ -157,7 +173,7 @@ const WishlistTab = () => {
         data.needs_selection.forEach((entry) => delete next[entry.wishlist_item_id]);
         return next;
       });
-      await refreshBoth();
+      await refreshWishlist();
     } catch (err) {
       showToast(err.response?.data?.detail || 'Could not move items to cart', 'error');
     } finally {

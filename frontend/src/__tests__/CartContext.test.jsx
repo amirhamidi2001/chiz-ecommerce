@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CartProvider, useCart } from '../context/CartContext';
+import { AuthProvider, useAuth } from '../context/AuthContext';
+import { queryKeys } from '../queries/queryKeys';
+import { renderWithQuery } from './queryTestUtils';
 
 // ─── Mock the entire api service module ───────────────────────────────────────
 // isAuthenticated is kept in the mock (even though CartContext no longer
@@ -17,6 +20,9 @@ vi.mock('../services/api', () => ({
   clearCart: vi.fn(),
   applyCoupon: vi.fn(),
   removeCoupon: vi.fn(),
+  authAPI: { login: vi.fn(), logout: vi.fn(), getUser: vi.fn() },
+  setTokens: vi.fn(),
+  clearTokens: vi.fn(),
 }));
 
 import {
@@ -28,6 +34,7 @@ import {
   clearCart,
   applyCoupon,
   removeCoupon,
+  authAPI,
 } from '../services/api';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -47,7 +54,7 @@ const makeCart = (overrides = {}) => ({
 /** An empty (but valid) cart, matching what an anonymous session gets. */
 const makeEmptyCart = () => makeCart({ total_items: 0, items: [] });
 
-const renderWithCart = (ui) => render(<CartProvider>{ui}</CartProvider>);
+const renderWithCart = (ui) => renderWithQuery(<CartProvider>{ui}</CartProvider>);
 
 const TestConsumer = ({ variantId = 501, itemId = 10, quantity = 3 }) => {
   const {
@@ -55,7 +62,7 @@ const TestConsumer = ({ variantId = 501, itemId = 10, quantity = 3 }) => {
     cartCount,
     loading,
     error,
-    fetchCart,
+    revalidateCart,
     addToCart,
     updateItem,
     removeItem,
@@ -69,7 +76,7 @@ const TestConsumer = ({ variantId = 501, itemId = 10, quantity = 3 }) => {
       <span data-testid="error">{error ?? 'null'}</span>
       <span data-testid="cart">{cart ? JSON.stringify(cart) : 'null'}</span>
 
-      <button onClick={fetchCart}>fetchCart</button>
+      <button onClick={() => revalidateCart()}>retry</button>
       <button onClick={() => addToCart(variantId, quantity)}>addToCart</button>
       <button onClick={() => updateItem(itemId, quantity)}>updateItem</button>
       <button onClick={() => removeItem(itemId)}>removeItem</button>
@@ -129,14 +136,14 @@ describe('CartProvider — fetches unconditionally on mount', () => {
 
     await act(async () => { resolveCart(); });
 
-    expect(screen.getByTestId('loading').textContent).toBe('false');
+    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('false'));
   });
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 2. fetchCart
 // ═════════════════════════════════════════════════════════════════════════════
-describe('fetchCart', () => {
+describe('cart query', () => {
   it('sets cart from API response on success', async () => {
     const cart = makeCart({ total_items: 5 });
     getCart.mockResolvedValue({ data: cart });
@@ -183,7 +190,7 @@ describe('fetchCart', () => {
     });
 
     await act(async () => {
-      userEvent.click(screen.getByText('fetchCart'));
+      userEvent.click(screen.getByText('retry'));
     });
 
     await waitFor(() => {
@@ -193,56 +200,89 @@ describe('fetchCart', () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
-// 3. Event listeners — auth-change & storage
+// 3. Auth transitions (AuthContext resets the query) and other tabs
 // ═════════════════════════════════════════════════════════════════════════════
-describe('event listeners', () => {
-  it('re-fetches cart when auth-change event fires (e.g. after post-login merge)', async () => {
-    const cart = makeCart({ total_items: 3 });
-    getCart.mockResolvedValue({ data: cart });
+const cartOf = (n) => ({ data: makeCart({ total_items: n }) });
 
+const renderWithAuth = async () => {
+  const probe = {};
+  const Probe = () => {
+    probe.auth = useAuth();
+    return <span data-testid="count">{useCart().cartCount}</span>;
+  };
+  const view = renderWithQuery(<AuthProvider><CartProvider><Probe /></CartProvider></AuthProvider>);
+  await waitFor(() => expect(getCart).toHaveBeenCalledTimes(1));
+  return { probe, ...view };
+};
+
+const expectCount = (n) =>
+  waitFor(() => expect(screen.getByTestId('count').textContent).toBe(String(n)));
+
+describe('auth transitions', () => {
+  beforeEach(() => {
+    authAPI.login.mockResolvedValue({ data: { access: 'a', refresh: 'r' } });
+    authAPI.getUser.mockResolvedValue({ data: { id: 1 } });
+  });
+
+  it('login refetches and shows the merged cart', async () => {
+    getCart.mockResolvedValueOnce(cartOf(1)).mockResolvedValue(cartOf(4));
+    const { probe } = await renderWithAuth();
+    await expectCount(1);
+    await act(async () => { await probe.auth.login({}); });
+    await expectCount(4);
+    expect(getCart).toHaveBeenCalledTimes(2);
+  });
+
+  it('logout drops the old cart at once, even if the refetch fails, and drops cached orders', async () => {
+    getCart.mockResolvedValueOnce(cartOf(4)).mockRejectedValue(new Error('offline'));
+    const { probe, client } = await renderWithAuth();
+    await expectCount(4);
+    client.setQueryData(queryKeys.orders.detail(7), { id: 7 });
+    await act(async () => { await probe.auth.logout(); });
+    await expectCount(0);
+    expect(client.getQueryData(queryKeys.orders.detail(7))).toBeUndefined();
+  });
+
+  it('a pre-login request still in flight cannot overwrite the merged cart', async () => {
+    let finishGuest;
+    getCart
+      .mockReturnValueOnce(new Promise((res) => { finishGuest = () => res(cartOf(1)); }))
+      .mockResolvedValue(cartOf(4));
+    const { probe } = await renderWithAuth();
+    await act(async () => { await probe.auth.login({}); });
+    await expectCount(4);
+    await act(async () => { finishGuest(); });
+    expect(screen.getByTestId('count').textContent).toBe('4');
+  });
+
+  it('no longer refetches on the auth-change event itself (no double request)', async () => {
+    await renderWithAuth();
+    await act(async () => { window.dispatchEvent(new Event('auth-change')); });
+    expect(getCart).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('storage events from another tab', () => {
+  const fire = (init) => act(async () => { window.dispatchEvent(new StorageEvent('storage', init)); });
+
+  it.each([
+    ['login', { key: 'access_token', oldValue: null, newValue: 'a' }],
+    ['logout', { key: 'access_token', oldValue: 'a', newValue: null }],
+    ['token refresh', { key: 'access_token', oldValue: 'a', newValue: 'b' }],
+  ])('refetches on %s', async (_label, init) => {
     renderWithCart(<TestConsumer />);
-
-    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(1));
-
-    await act(async () => {
-      window.dispatchEvent(new Event('auth-change'));
-    });
-
+    await waitFor(() => expect(screen.getByTestId('loading').textContent).toBe('false'));
+    await fire(init);
     await waitFor(() => expect(getCart).toHaveBeenCalledTimes(2));
   });
 
-  it('does NOT re-fetch cart when storage event fires for an unrelated key', async () => {
-    getCart.mockResolvedValue({ data: makeEmptyCart() });
-
-    renderWithCart(<TestConsumer />);
-
-    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(1));
-
-    await act(async () => {
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: 'theme', newValue: 'dark' })
-      );
-    });
-
-    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(1));
-  });
-
-  it('removes auth-change listener on unmount', async () => {
-    getCart.mockResolvedValue({ data: makeEmptyCart() });
-
-    const removeEventListenerSpy = vi.spyOn(window, 'removeEventListener');
-
+  it('ignores unrelated keys and removes its listener on unmount', async () => {
     const { unmount } = renderWithCart(<TestConsumer />);
     await waitFor(() => expect(getCart).toHaveBeenCalledTimes(1));
-
+    await fire({ key: 'theme', newValue: 'dark' });
     unmount();
-
-    expect(removeEventListenerSpy).toHaveBeenCalledWith(
-      'auth-change',
-      expect.any(Function)
-    );
-
-    removeEventListenerSpy.mockRestore();
+    await fire({ key: 'access_token', oldValue: null, newValue: 'a' });
+    expect(getCart).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -312,6 +352,7 @@ describe('addToCart', () => {
       expect(result).toEqual({ success: true, message: 'Item added to cart!' });
     });
     expect(addToCart).toHaveBeenCalledWith(501, 1);
+    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(2));
   });
 
   it('returns failure with variant_id error message from API', async () => {
@@ -446,6 +487,7 @@ describe('updateItem', () => {
       expect(result).toEqual({ success: true });
     });
     expect(updateCartItem).toHaveBeenCalledWith(10, 4);
+    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(2));
   });
 
   it('returns failure with quantity error from API', async () => {
@@ -524,6 +566,7 @@ describe('removeItem', () => {
       expect(result).toEqual({ success: true });
     });
     expect(removeCartItem).toHaveBeenCalledWith(10);
+    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(2));
   });
 
   it('returns failure message on API error', async () => {
@@ -577,6 +620,7 @@ describe('clearCart', () => {
       expect(result).toEqual({ success: true });
     });
     expect(clearCart).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(getCart).toHaveBeenCalledTimes(2));
   });
 
   it('returns failure message on API error', async () => {
@@ -628,7 +672,9 @@ describe('cartCount', () => {
   });
 
   it('updates after addToCart changes the cart', async () => {
-    getCart.mockResolvedValueOnce({ data: makeCart({ total_items: 2 }) });
+    getCart
+      .mockResolvedValueOnce({ data: makeCart({ total_items: 2 }) })
+      .mockResolvedValue({ data: makeCart({ total_items: 3 }) });
     addToCart.mockResolvedValueOnce({ data: makeCart({ total_items: 3 }) });
 
     const Consumer = () => {
@@ -713,7 +759,7 @@ describe('applyCoupon', () => {
     expect(applyCoupon).toHaveBeenCalledWith('SUMMER20');
     expect(result).toEqual({ success: true });
     expect(getCart).toHaveBeenCalledTimes(2); // mount + refresh
-    expect(screen.getByTestId('coupon').textContent).toBe('SUMMER20');
+    await waitFor(() => expect(screen.getByTestId('coupon').textContent).toBe('SUMMER20'));
     expect(screen.getByTestId('discount').textContent).toBe('100000');
   });
 
@@ -731,7 +777,7 @@ describe('applyCoupon', () => {
 
     await act(async () => { resolveRefresh(); await pending; });
     expect(screen.getByTestId('loading').textContent).toBe('false');
-    expect(screen.getByTestId('coupon').textContent).toBe('SUMMER20');
+    await waitFor(() => expect(screen.getByTestId('coupon').textContent).toBe('SUMMER20'));
   });
 
   it.each([
@@ -804,7 +850,7 @@ describe('removeCoupon', () => {
     expect(removeCoupon).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ success: true });
     expect(getCart).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('coupon').textContent).toBe('none');
+    await waitFor(() => expect(screen.getByTestId('coupon').textContent).toBe('none'));
     expect(screen.getByTestId('discount').textContent).toBe('0');
     expect(screen.getByTestId('loading').textContent).toBe('false');
   });
@@ -836,28 +882,50 @@ describe('removeCoupon', () => {
   });
 });
 
-describe('refreshCart', () => {
-  it('updates the cart and returns true without touching loading', async () => {
+describe('invalidateCart', () => {
+  it('refetches without touching loading', async () => {
     const probe = await setupProbe();
     getCart.mockResolvedValueOnce({ data: cartWithCoupon('SUMMER20', 50_000) });
 
-    let ok;
-    await act(async () => { ok = await probe.ctx.refreshCart(); });
+    await act(async () => { await probe.ctx.invalidateCart(); });
 
-    expect(ok).toBe(true);
-    expect(screen.getByTestId('coupon').textContent).toBe('SUMMER20');
+    await waitFor(() => expect(screen.getByTestId('coupon').textContent).toBe('SUMMER20'));
     expect(screen.getByTestId('loading').textContent).toBe('false');
   });
 
-  it('returns false on failure and does not set the error state or throw', async () => {
+  it('neither throws nor sets the error state when the refetch fails', async () => {
     const probe = await setupProbe();
     getCart.mockRejectedValueOnce(new Error('boom'));
 
-    let ok;
-    await act(async () => { ok = await probe.ctx.refreshCart(); });
+    await act(async () => { await probe.ctx.invalidateCart(); });
 
-    expect(ok).toBe(false);
     expect(screen.getByTestId('error').textContent).toBe('null');
+  });
+
+  it('replaced the manual refetch functions on the context', async () => {
+    const probe = await setupProbe();
+    expect(probe.ctx).not.toHaveProperty('fetchCart');
+    expect(probe.ctx).not.toHaveProperty('refreshCart');
+  });
+
+  it('a write during the FIRST load discards that older request', async () => {
+    let finishStale;
+    getCart
+      .mockReturnValueOnce(new Promise((res) => { finishStale = () => res(cartOf(1)); }))
+      .mockResolvedValue(cartOf(2));
+    applyCoupon.mockResolvedValueOnce({ data: {} });
+    const probe = {};
+    const Probe = () => {
+      probe.ctx = useCart();
+      return <span data-testid="count">{probe.ctx.cartCount}</span>;
+    };
+    renderWithCart(<Probe />);
+
+    await act(async () => { await probe.ctx.applyCoupon('X'); });
+    await act(async () => { finishStale(); });
+
+    expect(getCart).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('2'));
   });
 });
 

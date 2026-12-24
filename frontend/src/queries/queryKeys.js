@@ -33,9 +33,9 @@
 //    resolve to `undefined`. It may throw (an axios error is fine): that is how the error state is set.
 //
 // 5. USER-SCOPED DATA (cart, orders, and later wishlist and profile) is cached per browser tab, not
-//    per user. The auth flow must clear the cache on logout and login (queryClient.clear()), or the
-//    next person at the same browser would briefly see the previous user's data. The migration
-//    task that adds the first user-scoped query wires that in.
+//    per user. Every auth transition calls resetUserQueries() (./cartCache.js); add each new
+//    user-scoped resource there, or the next person at the browser briefly sees the old data.
+//    (Not queryClient.clear(): a mounted query such as the cart would not refetch after it.)
 //
 // 6. ADDING A RESOURCE: add its block below in the same change that migrates its first fetch site,
 //    following the same `all` + factories shape. Mutations (add to cart, cancel order, ...) call

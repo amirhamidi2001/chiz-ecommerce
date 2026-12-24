@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../services/api', () => ({
@@ -12,12 +12,11 @@ vi.mock('../services/api', () => ({
 }));
 vi.mock('../components/ShipmentTrackingWidget', () => ({ default: () => null }));
 vi.mock('../utils/download', () => ({ saveBlob: vi.fn() }));
-// OrdersTab's Reorder button needs the cart context and a router.
-vi.mock('../context/CartContext', () => ({ useCart: () => ({ refreshCart: vi.fn() }) }));
 
 import OrdersTab from '../components/OrdersTab';
 import { dashboardAPI } from '../services/api';
 import { saveBlob } from '../utils/download';
+import { renderWithQuery } from './queryTestUtils';
 
 const baseOrder = {
   id: 7,
@@ -48,7 +47,7 @@ const openModal = async (status = 'processing') => {
   });
   dashboardAPI.getOrder.mockResolvedValue({ data: order });
   const user = userEvent.setup();
-  render(<MemoryRouter><OrdersTab /></MemoryRouter>);
+  renderWithQuery(<MemoryRouter><OrdersTab /></MemoryRouter>);
   await user.click(await screen.findByText(/view details/i));
   return user;
 };
