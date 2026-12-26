@@ -13,10 +13,12 @@ from rest_framework.views import APIView
 
 from cart.views import get_or_create_cart
 
+from . import schema
 from .models import ShippingCarrier, ShippingRate
 from .serializers import ShippingQuoteSerializer
 
 
+@schema.quote
 class ShippingQuoteView(APIView):
     """
     POST /api/shipping/quote/ (Task 7.2.1.6)

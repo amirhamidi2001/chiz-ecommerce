@@ -5,6 +5,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core import schema
 from core.health import check_database, run_health_checks
 
 
@@ -24,6 +25,7 @@ def readiness(request):
     return JsonResponse({"ready": ready}, status=200 if ready else 503)
 
 
+@schema.health
 class HealthCheckView(APIView):
     """
     GET /api/health/ — reports database and Celery pipeline health.

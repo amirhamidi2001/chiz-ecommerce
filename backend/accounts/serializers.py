@@ -111,7 +111,7 @@ class ProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "email", "is_verified", "avatar_url"]
 
-    def get_avatar_url(self, obj):
+    def get_avatar_url(self, obj) -> str | None:
         # Avatars are small everywhere -> the fixed 150x150 WEBP variant.
         return image_variant_url(
             obj, "image_avatar", "image", self.context.get("request")
@@ -166,15 +166,15 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         except Exception:
             return None
 
-    def get_first_name(self, obj):
+    def get_first_name(self, obj) -> str:
         p = self._profile(obj)
         return p.first_name if p else ""
 
-    def get_last_name(self, obj):
+    def get_last_name(self, obj) -> str:
         p = self._profile(obj)
         return p.last_name if p else ""
 
-    def get_avatar_url(self, obj):
+    def get_avatar_url(self, obj) -> str | None:
         p = self._profile(obj)
         if not p:
             return None

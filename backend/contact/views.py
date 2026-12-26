@@ -9,11 +9,13 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import schema
 from .serializers import ContactMessageSerializer
 
 logger = logging.getLogger(__name__)
 
 
+@schema.contact
 class ContactCreateAPIView(APIView):
     """
     Public endpoint — no authentication required.

@@ -3,6 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Sum
 from django.utils.translation import gettext as _
+from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
 
 from accounts.models import Profile
@@ -38,6 +39,7 @@ User = get_user_model()
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+@extend_schema_serializer(component_name="DashboardProfile")
 class ProfileSerializer(serializers.ModelSerializer):
     """Read-only full profile view."""
 
@@ -65,7 +67,7 @@ class ProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
-    def get_avatar_url(self, obj):
+    def get_avatar_url(self, obj) -> str | None:
         return image_variant_url(
             obj, "image_avatar", "image", self.context.get("request")
         )
@@ -99,6 +101,7 @@ class AvatarUploadSerializer(serializers.ModelSerializer):
         return validate_uploaded_image(value, AVATAR_MAX_MB)
 
 
+@extend_schema_serializer(component_name="DashboardChangePassword")
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(write_only=True, required=True)
     new_password = serializers.CharField(write_only=True, required=True)
@@ -157,7 +160,7 @@ class AddressSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at", "full_name"]
 
-    def get_full_name(self, obj):
+    def get_full_name(self, obj) -> str:
         return obj.full_name
 
 
@@ -194,7 +197,7 @@ class WishlistProductSerializer(serializers.ModelSerializer):
             "category_name",
         ]
 
-    def get_thumbnail_url(self, obj):
+    def get_thumbnail_url(self, obj) -> str | None:
         # Wishlist cards are card-sized -> MEDIUM variant.
         return image_variant_url(
             obj, "thumbnail_medium", "thumbnail", self.context.get("request")
@@ -203,13 +206,13 @@ class WishlistProductSerializer(serializers.ModelSerializer):
     def _variant(self, obj, variant):
         return image_variant_url(obj, variant, "thumbnail", self.context.get("request"))
 
-    def get_thumbnail_small_url(self, obj):
+    def get_thumbnail_small_url(self, obj) -> str | None:
         return self._variant(obj, "thumbnail_small")
 
-    def get_thumbnail_medium_url(self, obj):
+    def get_thumbnail_medium_url(self, obj) -> str | None:
         return self._variant(obj, "thumbnail_medium")
 
-    def get_thumbnail_large_url(self, obj):
+    def get_thumbnail_large_url(self, obj) -> str | None:
         return self._variant(obj, "thumbnail_large")
 
 
@@ -241,6 +244,7 @@ class WishlistSerializer(serializers.ModelSerializer):
 # ─── Orders ──────────────────────────────────────────────────────────────────
 
 
+@extend_schema_serializer(component_name="DashboardOrderItem")
 class OrderItemSerializer(serializers.ModelSerializer):
     subtotal = RialSerializerField(read_only=True)
 
@@ -276,10 +280,10 @@ class UserOrderListSerializer(serializers.ModelSerializer):
             "card_last_four",
         ]
 
-    def get_items_count(self, obj):
+    def get_items_count(self, obj) -> int:
         return obj.items.count()
 
-    def get_preview_images(self, obj):
+    def get_preview_images(self, obj) -> list[str]:
         return list(obj.items.values_list("product_image", flat=True)[:3])
 
 
@@ -290,6 +294,7 @@ class UserOrderDetailSerializer(serializers.ModelSerializer):
     # tracking widget always rendered "Not yet shipped", even for in-transit orders.
     shipment = serializers.SerializerMethodField()
 
+    @extend_schema_field(ShipmentSerializer(allow_null=True))
     def get_shipment(self, obj):
         # getattr with a default: most orders have no Shipment (reverse OneToOne raises).
         shipment = getattr(obj, "shipment", None)
@@ -393,7 +398,7 @@ class UserReviewSerializer(serializers.ModelSerializer):
             "product_thumbnail",
         ]
 
-    def get_product_thumbnail(self, obj):
+    def get_product_thumbnail(self, obj) -> str | None:
         # Rendered as an ~80px tile in the account reviews tab -> SMALL variant.
         if not obj.product:
             return None
@@ -443,19 +448,19 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "total_spent",
         ]
 
-    def get_full_name(self, obj):
+    def get_full_name(self, obj) -> str:
         try:
             return obj.profile.get_fullname()
         except Exception:
             return ""
 
-    def get_phone(self, obj):
+    def get_phone(self, obj) -> str:
         try:
             return obj.profile.phone_number or ""
         except Exception:
             return ""
 
-    def get_avatar_url(self, obj):
+    def get_avatar_url(self, obj) -> str | None:
         try:
             profile = obj.profile
         except Exception:
@@ -464,10 +469,10 @@ class AdminUserSerializer(serializers.ModelSerializer):
             profile, "image_avatar", "image", self.context.get("request")
         )
 
-    def get_total_orders(self, obj):
+    def get_total_orders(self, obj) -> int:
         return obj.orders.count()
 
-    def get_total_spent(self, obj):
+    def get_total_spent(self, obj) -> int:
         result = obj.orders.filter(
             status__in=["processing", "shipped", "delivered"]
         ).aggregate(t=Sum("total"))["t"]
@@ -524,14 +529,14 @@ class AdminProductSerializer(serializers.ModelSerializer):
             "discount_percent",
         ]
 
-    def get_thumbnail_url(self, obj):
+    def get_thumbnail_url(self, obj) -> str | None:
         # Admin table cells are ~48px and the form preview ~80px -> SMALL.
         # (`thumbnail` above remains the writable original-file field.)
         return image_variant_url(
             obj, "thumbnail_small", "thumbnail", self.context.get("request")
         )
 
-    def get_total_sold(self, obj):
+    def get_total_sold(self, obj) -> int:
         result = obj.order_items.aggregate(t=Sum("quantity"))["t"]
         return result or 0
 
@@ -564,10 +569,10 @@ class AdminCategorySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "slug", "created_at", "parent_name", "image_url"]
 
-    def get_product_count(self, obj):
+    def get_product_count(self, obj) -> int:
         return obj.products.count()
 
-    def get_image_url(self, obj):
+    def get_image_url(self, obj) -> str | None:
         return image_variant_url(
             obj, "image_thumbnail", "image", self.context.get("request")
         )
@@ -589,10 +594,10 @@ class AdminBrandSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "slug", "logo", "logo_url", "product_count"]
         read_only_fields = ["id", "slug", "logo_url"]
 
-    def get_product_count(self, obj):
+    def get_product_count(self, obj) -> int:
         return obj.products.count()
 
-    def get_logo_url(self, obj):
+    def get_logo_url(self, obj) -> str | None:
         return image_variant_url(
             obj, "logo_thumbnail", "logo", self.context.get("request")
         )
@@ -624,7 +629,7 @@ class AdminOrderListSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    def get_items_count(self, obj):
+    def get_items_count(self, obj) -> int:
         return obj.items.count()
 
 
@@ -742,7 +747,7 @@ class BlogCategorySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "slug"]
 
-    def get_posts_count(self, obj):
+    def get_posts_count(self, obj) -> int:
         return obj.posts.count()
 
 
@@ -794,7 +799,7 @@ class AdminPostSerializer(serializers.ModelSerializer):
             "comments_count",
         ]
 
-    def get_author_name(self, obj):
+    def get_author_name(self, obj) -> str | None:
         if obj.author:
             try:
                 return obj.author.profile.get_fullname() or obj.author.email
@@ -802,16 +807,16 @@ class AdminPostSerializer(serializers.ModelSerializer):
                 return obj.author.email
         return None
 
-    def get_author_email(self, obj):
+    def get_author_email(self, obj) -> str | None:
         return obj.author.email if obj.author else None
 
-    def get_cover_image_url(self, obj):
+    def get_cover_image_url(self, obj) -> str | None:
         # Admin table/preview tiles (<=80px) -> list thumbnail variant.
         return image_variant_url(
             obj, "cover_image_thumbnail", "cover_image", self.context.get("request")
         )
 
-    def get_comments_count(self, obj):
+    def get_comments_count(self, obj) -> int:
         return obj.comments.count()
 
     # ─── Admin: Blog Comments ─────────────────────────────────────────────────────
@@ -843,7 +848,7 @@ class AdminCommentSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at", "post_title", "reply_count"]
 
-    def get_reply_count(self, obj):
+    def get_reply_count(self, obj) -> int:
         return obj.replies.count()
 
 
@@ -926,10 +931,28 @@ class AdminCouponSerializer(serializers.ModelSerializer):
             "uses_per_user": {"min_value": 1},
         }
 
+    @extend_schema_field(
+        {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+            },
+        }
+    )
     def get_categories_detail(self, obj):
         # .all() uses the viewset's prefetch_related cache (no extra queries).
         return [{"id": c.id, "name": c.name} for c in obj.categories.all()]
 
+    @extend_schema_field(
+        {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+            },
+        }
+    )
     def get_products_detail(self, obj):
         return [{"id": p.id, "name": p.name} for p in obj.products.all()]
 

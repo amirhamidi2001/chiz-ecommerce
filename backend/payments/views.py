@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from order.models import Order
 
+from . import schema
 from .alerting import CUSTOMER_CANCELLED, VERIFICATION_FAILED, PaymentFailure
 from .gateways import get_payment_gateway
 from .models import PaymentGatewayConfig, PaymentTransaction
@@ -22,6 +23,7 @@ from .services import process_verification_result
 logger = logging.getLogger(__name__)
 
 
+@schema.initiate
 class PaymentInitiateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -193,6 +195,7 @@ class PaymentInitiateView(APIView):
         )
 
 
+@schema.callback
 class PaymentCallbackView(APIView):
     """
     GET /api/payments/callback/<gateway>/

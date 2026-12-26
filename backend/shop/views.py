@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from order.models import Order, OrderItem
 from promotions.models import FlashSale
 
+from . import schema
 from .filters import ProductFilter, RelevanceOrderingFilter
 from .models import (
     Brand,
@@ -136,6 +137,7 @@ def _current_flash_sale_prefetches():
     ]
 
 
+@schema.product_list
 class ProductListView(generics.ListAPIView):
     permission_classes = [AllowAny]
     serializer_class = ProductListSerializer
@@ -228,6 +230,7 @@ SUGGEST_MIN_LENGTH = 2
 SUGGEST_LIMIT = 8
 
 
+@schema.suggest
 class ProductSuggestView(generics.ListAPIView):
     """
     GET /api/products/suggest/?q=<term> — a handful of top matches for a
@@ -265,6 +268,7 @@ class ProductSuggestView(generics.ListAPIView):
 
 
 # ─── Facet counts ──────────────────────────────────────────────────────────────
+@schema.facet_counts
 class ProductFacetCountsView(APIView):
     """
     GET /api/products/facet-counts/?<the same filter params as /products/>
@@ -400,6 +404,7 @@ class ProductDetailView(generics.RetrieveAPIView):
 
 
 # ─── Related products ──────────────────────────────────────────────────────────
+@schema.related
 class RelatedProductsView(generics.ListAPIView):
     """Return up to 8 products from the same category, excluding the current one."""
 
@@ -408,6 +413,8 @@ class RelatedProductsView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return Product.objects.none()
         slug = self.kwargs.get("slug")
         try:
             product = Product.objects.get(slug=slug)
@@ -424,6 +431,7 @@ class RelatedProductsView(generics.ListAPIView):
 
 
 # ─── Frequently bought together ────────────────────────────────────────────────
+@schema.frequently_bought
 class FrequentlyBoughtTogetherView(generics.ListAPIView):
     """
     GET /api/products/<slug>/frequently-bought-together/
@@ -477,6 +485,7 @@ def _clean_id_list(raw, max_items=MAX_VIEWED_IDS):
     return cleaned
 
 
+@schema.home_recommendations
 class HomeRecommendationsView(APIView):
     """
     POST /api/products/home-recommendations/   body: {"viewed_product_ids": [..]}
@@ -532,6 +541,7 @@ class HomeRecommendationsView(APIView):
 
 
 # ─── Product reviews — create ──────────────────────────────────────────────────
+@schema.review_create
 class ProductReviewCreateView(generics.CreateAPIView):
     """
     POST /api/products/<slug>/reviews/
@@ -657,6 +667,7 @@ class ProductReviewCreateView(generics.CreateAPIView):
 REVIEW_REPORT_AUTO_HIDE_THRESHOLD = 3
 
 
+@schema.review_report
 class ReviewReportCreateView(APIView):
     """
     POST /api/reviews/<review_id>/report/
@@ -708,6 +719,7 @@ class ReviewReportCreateView(APIView):
 
 
 # ─── Stock alert subscriptions ─────────────────────────────────────────────────
+@schema.stock_alert
 class StockAlertSubscriptionView(APIView):
     """
     POST   /api/products/variants/<variant_id>/notify-me/  — subscribe

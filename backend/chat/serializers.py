@@ -25,7 +25,7 @@ class SenderSerializer(serializers.ModelSerializer):
 
 
 class ChatMessageSerializer(serializers.ModelSerializer):
-    sender = SenderSerializer(read_only=True)
+    sender = SenderSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = ChatMessage

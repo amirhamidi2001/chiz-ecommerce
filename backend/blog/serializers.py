@@ -1,4 +1,5 @@
 from django.utils.translation import gettext as _
+from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
 
 from core.images import image_variant_url
@@ -8,6 +9,7 @@ from .models import Category, Comment, Post, PostProductTag, Tag
 # ─── Category ─────────────────────────────────────────────────────────────────
 
 
+@extend_schema_serializer(component_name="PublicBlogCategory")
 class CategorySerializer(serializers.ModelSerializer):
     post_count = serializers.IntegerField(read_only=True, default=0)
 
@@ -89,7 +91,7 @@ class PostListSerializer(serializers.ModelSerializer):
     to keep list payloads small.
     """
 
-    category = CategorySerializer(read_only=True)
+    category = CategorySerializer(read_only=True, allow_null=True)
     tags = TagSerializer(many=True, read_only=True)
     cover_image_url = serializers.SerializerMethodField()
     # Both cover sizes (600w card / 1200w hero) so the frontend can build a
@@ -121,7 +123,7 @@ class PostListSerializer(serializers.ModelSerializer):
     # default; PostDetailSerializer overrides it with the hero variant.
     cover_image_variant = "cover_image_thumbnail"
 
-    def get_cover_image_url(self, obj):
+    def get_cover_image_url(self, obj) -> str | None:
         return image_variant_url(
             obj,
             self.cover_image_variant,
@@ -129,12 +131,12 @@ class PostListSerializer(serializers.ModelSerializer):
             self.context.get("request"),
         )
 
-    def get_cover_image_thumbnail_url(self, obj):
+    def get_cover_image_thumbnail_url(self, obj) -> str | None:
         return image_variant_url(
             obj, "cover_image_thumbnail", "cover_image", self.context.get("request")
         )
 
-    def get_cover_image_hero_url(self, obj):
+    def get_cover_image_hero_url(self, obj) -> str | None:
         return image_variant_url(
             obj, "cover_image_hero", "cover_image", self.context.get("request")
         )
@@ -161,14 +163,14 @@ class PostProductTagSerializer(serializers.ModelSerializer):
             "order",
         ]
 
-    def get_product_thumbnail(self, obj):
+    def get_product_thumbnail(self, obj) -> str | None:
         # "Shop this look" cards are grid-sized -> MEDIUM variant.
         request = self.context.get("request")
         if not request:
             return None
         return image_variant_url(obj.product, "thumbnail_medium", "thumbnail", request)
 
-    def get_product_price(self, obj):
+    def get_product_price(self, obj) -> int | None:
         # The storefront's "starting at" price (cheapest ACTIVE variant, Rial),
         # or None when there is no active variant. Product.lowest_active_price
         # reads the prefetched `variants`; a `.filter(is_active=True)` here would
@@ -197,9 +199,10 @@ class PostDetailSerializer(PostListSerializer):
             "product_tags",
         ]
 
+    @extend_schema_field(CommentSerializer(many=True))
     def get_comments(self, obj):
         top_level = obj.comments.filter(is_approved=True, parent__isnull=True)
         return CommentSerializer(top_level, many=True, context=self.context).data
 
-    def get_comments_count(self, obj):
+    def get_comments_count(self, obj) -> int:
         return obj.comments.filter(is_approved=True).count()

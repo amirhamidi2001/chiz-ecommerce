@@ -4,6 +4,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import schema
 from .models import ChatMessage, ChatRoom
 from .serializers import (
     ChatMessageSerializer,
@@ -28,6 +29,7 @@ class IsAdminOrAgent(permissions.BasePermission):
 # ─── Customer endpoints ───────────────────────────────────────────────────────
 
 
+@schema.my_room
 class MyChatRoomView(APIView):
     """
     GET  /api/chat/room/
@@ -65,6 +67,7 @@ class MyChatRoomView(APIView):
         )
 
 
+@schema.room_messages
 class RoomMessagesView(generics.ListAPIView):
     """
     GET /api/chat/room/<room_id>/messages/
@@ -76,6 +79,8 @@ class RoomMessagesView(generics.ListAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return ChatMessage.objects.none()
         room_id = self.kwargs["room_id"]
         user = self.request.user
         is_staff = user.is_staff or getattr(user, "type", 1) in (2, 3)
@@ -99,6 +104,7 @@ class RoomMessagesView(generics.ListAPIView):
 # ─── Admin / Agent endpoints ──────────────────────────────────────────────────
 
 
+@schema.admin_rooms
 class AdminChatRoomListView(generics.ListAPIView):
     """
     GET /api/chat/admin/rooms/?status=open

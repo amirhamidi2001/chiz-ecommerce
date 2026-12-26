@@ -1,5 +1,8 @@
 # Database restore: runbook and drill
 
+> Arrived here during an incident? [incident-response.md](incident-response.md) covers severity,
+> who approves a restore, and follow-up.
+
 > **DATA LOSS: UP TO 24 HOURS.** Backups run once a day, at 03:00 Tehran time. Restoring
 > discards every order, payment, account and stock change made after the backup you choose.
 > If recent backups have been failing, or the damage is older than the newest backup, the

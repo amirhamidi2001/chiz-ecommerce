@@ -1,4 +1,5 @@
 from django.utils.translation import gettext as _
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.images import image_variant_url
@@ -46,7 +47,7 @@ class CategorySerializer(serializers.ModelSerializer):
         # file content). Read-only keeps it that way even if a write view reuses it.
         read_only_fields = ("image",)
 
-    def get_image_thumbnail(self, obj):
+    def get_image_thumbnail(self, obj) -> str | None:
         return image_variant_url(
             obj, "image_thumbnail", "image", self.context.get("request")
         )
@@ -54,6 +55,10 @@ class CategorySerializer(serializers.ModelSerializer):
     def get_children(self, obj):
         children = obj.children.all()
         return CategorySerializer(children, many=True, context=self.context).data
+
+
+# Attached here because the tree is recursive.
+extend_schema_field(CategorySerializer(many=True))(CategorySerializer.get_children)
 
 
 class CategoryMinimalSerializer(serializers.ModelSerializer):
@@ -77,7 +82,7 @@ class BrandSerializer(serializers.ModelSerializer):
         # file content). Read-only keeps it that way even if a write view reuses it.
         read_only_fields = ("logo",)
 
-    def get_logo_thumbnail(self, obj):
+    def get_logo_thumbnail(self, obj) -> str | None:
         return image_variant_url(
             obj, "logo_thumbnail", "logo", self.context.get("request")
         )
@@ -109,18 +114,18 @@ class ProductImageSerializer(serializers.ModelSerializer):
     def _variant(self, obj, variant):
         return image_variant_url(obj, variant, "image", self.context.get("request"))
 
-    def get_image_small(self, obj):
+    def get_image_small(self, obj) -> str | None:
         return self._variant(obj, "image_small")
 
-    def get_image_medium(self, obj):
+    def get_image_medium(self, obj) -> str | None:
         return self._variant(obj, "image_medium")
 
-    def get_image_large(self, obj):
+    def get_image_large(self, obj) -> str | None:
         return self._variant(obj, "image_large")
 
 
 class ProductColorSerializer(serializers.ModelSerializer):
-    color = ColorSerializer(read_only=True)
+    color = ColorSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = ProductColor
@@ -128,7 +133,7 @@ class ProductColorSerializer(serializers.ModelSerializer):
 
 
 class ProductVariantSerializer(serializers.ModelSerializer):
-    color = ColorSerializer(read_only=True)
+    color = ColorSerializer(read_only=True, allow_null=True)
     # `price` / `original_price` stay the plain stored values; `effective_price`
     # is `price` with any current flash-sale discount applied (equal to
     # `price` when there is none). Flash-sale resolution lives on the model
@@ -159,9 +164,10 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "is_active",
         )
 
-    def get_is_on_flash_sale(self, obj):
+    def get_is_on_flash_sale(self, obj) -> bool:
         return obj.active_flash_sale is not None
 
+    @extend_schema_field({"type": "string", "format": "date-time", "nullable": True})
     def get_flash_sale_ends_at(self, obj):
         sale = obj.active_flash_sale
         if sale is None:
@@ -184,7 +190,7 @@ class ReviewImageSerializer(serializers.ModelSerializer):
         # file content). Read-only keeps it that way even if a write view reuses it.
         read_only_fields = ("image",)
 
-    def get_image_thumbnail(self, obj):
+    def get_image_thumbnail(self, obj) -> str | None:
         return image_variant_url(
             obj, "image_thumbnail", "image", self.context.get("request")
         )
@@ -342,7 +348,7 @@ class ProductSuggestSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "slug", "price", "thumbnail_url"]
 
     # Autocomplete rows render at ~40px, so the SMALL (200px) variant.
-    def get_thumbnail_url(self, obj):
+    def get_thumbnail_url(self, obj) -> str | None:
         request = self.context.get("request")
         if not request:
             return None
@@ -350,8 +356,8 @@ class ProductSuggestSerializer(serializers.ModelSerializer):
 
 
 class ProductListSerializer(serializers.ModelSerializer):
-    category = CategoryMinimalSerializer(read_only=True)
-    brand = BrandSerializer(read_only=True)
+    category = CategoryMinimalSerializer(read_only=True, allow_null=True)
+    brand = BrandSerializer(read_only=True, allow_null=True)
     thumbnail_url = serializers.SerializerMethodField()
     # All three size variants, for srcset (see _thumbnail_variant_url).
     thumbnail_small_url = serializers.SerializerMethodField()
@@ -413,7 +419,7 @@ class ProductListSerializer(serializers.ModelSerializer):
             "is_organic",
         )
 
-    def get_thumbnail_url(self, obj):
+    def get_thumbnail_url(self, obj) -> str | None:
         # Grid/list context: the MEDIUM (400px) WEBP variant, never the
         # full-size original — a product grid must not download dozens of
         # original-resolution uploads to paint ~300px cards.
@@ -422,13 +428,13 @@ class ProductListSerializer(serializers.ModelSerializer):
             return None
         return image_variant_url(obj, "thumbnail_medium", "thumbnail", request)
 
-    def get_thumbnail_small_url(self, obj):
+    def get_thumbnail_small_url(self, obj) -> str | None:
         return _thumbnail_variant_url(self, obj, "thumbnail_small")
 
-    def get_thumbnail_medium_url(self, obj):
+    def get_thumbnail_medium_url(self, obj) -> str | None:
         return _thumbnail_variant_url(self, obj, "thumbnail_medium")
 
-    def get_thumbnail_large_url(self, obj):
+    def get_thumbnail_large_url(self, obj) -> str | None:
         return _thumbnail_variant_url(self, obj, "thumbnail_large")
 
     def _flash_pricing(self, obj):
@@ -439,22 +445,22 @@ class ProductListSerializer(serializers.ModelSerializer):
             cache[obj.pk] = obj.flash_sale_card_pricing()
         return cache[obj.pk]
 
-    def get_is_on_flash_sale(self, obj):
+    def get_is_on_flash_sale(self, obj) -> bool:
         return self._flash_pricing(obj) is not None
 
-    def get_flash_sale_price(self, obj):
+    def get_flash_sale_price(self, obj) -> int | None:
         pricing = self._flash_pricing(obj)
         return pricing.price if pricing else None
 
-    def get_flash_sale_original_price(self, obj):
+    def get_flash_sale_original_price(self, obj) -> int | None:
         pricing = self._flash_pricing(obj)
         return pricing.original_price if pricing else None
 
-    def get_flash_sale_price_varies(self, obj):
+    def get_flash_sale_price_varies(self, obj) -> bool:
         pricing = self._flash_pricing(obj)
         return pricing.price_varies if pricing else False
 
-    def get_flash_sale_discount_percent(self, obj):
+    def get_flash_sale_discount_percent(self, obj) -> str | None:
         pricing = self._flash_pricing(obj)
         if not pricing:
             return None
@@ -462,6 +468,7 @@ class ProductListSerializer(serializers.ModelSerializer):
             max_digits=5, decimal_places=2
         ).to_representation(pricing.sale.discount_percent)
 
+    @extend_schema_field({"type": "string", "format": "date-time", "nullable": True})
     def get_flash_sale_ends_at(self, obj):
         pricing = self._flash_pricing(obj)
         if not pricing:
@@ -471,8 +478,8 @@ class ProductListSerializer(serializers.ModelSerializer):
 
 # ─── Product detail serializer — full with nested relations ───────────────────
 class ProductDetailSerializer(serializers.ModelSerializer):
-    category = CategoryMinimalSerializer(read_only=True)
-    brand = BrandSerializer(read_only=True)
+    category = CategoryMinimalSerializer(read_only=True, allow_null=True)
+    brand = BrandSerializer(read_only=True, allow_null=True)
     images = ProductImageSerializer(many=True, read_only=True)
     # TODO: colors field is superseded by variants and should be removed
     # once frontend fully migrates to variant-based rendering.
@@ -532,7 +539,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "regulatory_verified",
         )
 
-    def get_thumbnail_url(self, obj):
+    def get_thumbnail_url(self, obj) -> str | None:
         # PDP context (hero fallback when the product has no gallery images):
         # the LARGE (<=1200px, aspect-preserving) variant. The original file
         # is still available via `images[].image` for gallery products.
@@ -541,13 +548,13 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             return None
         return image_variant_url(obj, "thumbnail_large", "thumbnail", request)
 
-    def get_thumbnail_small_url(self, obj):
+    def get_thumbnail_small_url(self, obj) -> str | None:
         return _thumbnail_variant_url(self, obj, "thumbnail_small")
 
-    def get_thumbnail_medium_url(self, obj):
+    def get_thumbnail_medium_url(self, obj) -> str | None:
         return _thumbnail_variant_url(self, obj, "thumbnail_medium")
 
-    def get_thumbnail_large_url(self, obj):
+    def get_thumbnail_large_url(self, obj) -> str | None:
         return _thumbnail_variant_url(self, obj, "thumbnail_large")
 
 

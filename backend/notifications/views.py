@@ -3,6 +3,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import schema
 from .models import UserNotification
 from .serializers import UserNotificationSerializer
 
@@ -43,6 +44,7 @@ class UserNotificationDetailView(generics.UpdateAPIView):
         return UserNotification.objects.filter(user=self.request.user)
 
 
+@schema.mark_all_read
 class MarkAllNotificationsReadView(APIView):
     """POST /api/notifications/mark-all-read/ → mark every unread one read."""
 

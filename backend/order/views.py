@@ -18,12 +18,14 @@ from core.money import rial_to_toman
 from payments.models import PaymentTransaction, RefundRequest
 from payments.serializers import RefundRequestCreateSerializer, RefundRequestSerializer
 
+from . import schema
 from .models import Order
 from .serializers import OrderCreateSerializer, OrderListSerializer, OrderSerializer
 from .services.cancellation import cancel_order
 from .services.invoice import generate_invoice_pdf
 
 
+@schema.order_list_create
 class OrderListCreateView(APIView):
     """
     GET  /api/orders/  → list the authenticated user's orders (newest first)
@@ -54,6 +56,7 @@ class OrderListCreateView(APIView):
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
 
+@schema.order_detail
 class OrderDetailView(APIView):
     """
     GET    /api/orders/<id>/  → retrieve a specific order (owner only)
@@ -116,6 +119,7 @@ class OrderDetailView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+@schema.refund_request
 class RefundRequestCreateView(APIView):
     """
     POST /api/orders/<id>/refund-request/ — customer requests a refund
@@ -222,6 +226,7 @@ class PDFPassthroughRenderer(BaseRenderer):
         return JSONRenderer().render(data, accepted_media_type, renderer_context)
 
 
+@schema.invoice
 class OrderInvoiceView(APIView):
     """
     GET /api/orders/<id>/invoice/ → PDF invoice for an order.
@@ -275,6 +280,7 @@ def _reorder_unavailable_reason(variant):
     return None
 
 
+@schema.reorder
 class OrderReorderView(APIView):
     """
     POST /api/orders/<id>/reorder/ → put a past order's items back in the cart.

@@ -5,6 +5,7 @@ from rest_framework import filters, generics
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from . import schema
 from .filters import PostFilter
 from .models import Category, Post, Tag
 from .pagination import BlogPagination
@@ -140,6 +141,7 @@ class PostDetailView(generics.RetrieveAPIView):
 # ─── Related posts ────────────────────────────────────────────────────────────
 
 
+@schema.related
 class RelatedPostsView(generics.ListAPIView):
     """
     GET /api/blog/posts/<slug>/related/
@@ -152,6 +154,8 @@ class RelatedPostsView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return Post.objects.none()
         post = get_object_or_404(
             Post, slug=self.kwargs["slug"], status=Post.Status.PUBLISHED
         )

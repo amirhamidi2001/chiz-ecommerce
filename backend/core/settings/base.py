@@ -296,6 +296,32 @@ REST_FRAMEWORK = {
 }
 
 
+# ─── OpenAPI (drf-spectacular) ────────────────────────────────────────────────
+# core/tests/test_schema.py fails on any generation error or warning.
+SPECTACULAR_SETTINGS = {
+    "TITLE": "chiz API",
+    "DESCRIPTION": "REST API for the chiz Persian cosmetics and skincare e-commerce platform.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SORT_OPERATIONS": False,
+    "POSTPROCESSING_HOOKS": [
+        "drf_spectacular.hooks.postprocess_schema_enums",
+        "core.schema.describe_null_relations",
+    ],
+    # Several models have a `status` field: without names the enums get hashed ones.
+    "ENUM_NAME_OVERRIDES": {
+        "IranProvinceEnum": "dashboard.models.IranProvince",
+        "OrderStatusEnum": "order.models.Order.Status",
+        "PaymentTransactionStatusEnum": "payments.models.PaymentTransaction.Status",
+        "RefundRequestStatusEnum": "payments.models.RefundRequest.Status",
+        "ShipmentStatusEnum": "shipping.models.Shipment.Status",
+        "ChatRoomStatusEnum": "chat.models.ChatRoom.Status",
+        "BlogPostStatusEnum": "blog.models.Post.Status",
+    },
+}
+
+
 # ─── SimpleJWT ────────────────────────────────────────────────────────────────
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),

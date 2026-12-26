@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from promotions.services import validate_coupon
 from shop.models import ProductVariant
 
+from . import schema
 from .models import Cart, CartItem
 from .serializers import CartApplyCouponSerializer, CartItemSerializer, CartSerializer
 from .services import record_cart_add
@@ -28,6 +29,7 @@ def get_or_create_cart(request):
     return cart
 
 
+@schema.cart
 class CartView(APIView):
     """
     GET  /api/cart/        → return the requesting user's (or anonymous
@@ -98,6 +100,7 @@ class CartView(APIView):
         )
 
 
+@schema.cart_item
 class CartItemView(APIView):
     """
     PUT/PATCH /api/cart/item/<item_id>/  → update quantity of a specific item
@@ -181,6 +184,7 @@ class CartItemView(APIView):
         return Response(cart_serializer.data, status=status.HTTP_200_OK)
 
 
+@schema.cart_clear
 class CartClearView(APIView):
     """
     DELETE /api/cart/clear/ → delete all items from the requesting cart
@@ -195,6 +199,7 @@ class CartClearView(APIView):
         return Response(cart_serializer.data, status=status.HTTP_200_OK)
 
 
+@schema.apply_coupon
 class CartApplyCouponView(APIView):
     """
     POST   /api/cart/apply-coupon/ {"code": "..."} → attach a coupon to the

@@ -152,6 +152,7 @@ activemq-data/
 .env*
 # templates hold placeholders only, so they are tracked
 !.env.staging.example
+!.env.dev.example
 .envrc
 .venv
 env/

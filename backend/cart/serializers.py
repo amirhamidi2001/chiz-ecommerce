@@ -18,7 +18,7 @@ class CartItemProductSerializer(serializers.Serializer):
     slug = serializers.SlugField()
     image = serializers.SerializerMethodField()
 
-    def get_image(self, obj):
+    def get_image(self, obj) -> str | None:
         request = self.context.get("request")
 
         # Cart/checkout line items render as small tiles -> SMALL (200px)
@@ -158,13 +158,13 @@ class CartSerializer(serializers.ModelSerializer):
             cache[obj.pk] = validate_coupon(obj.coupon.code, user, obj)
         return cache[obj.pk]
 
-    def get_coupon_code(self, obj):
+    def get_coupon_code(self, obj) -> str | None:
         return obj.coupon.code if obj.coupon_id is not None else None
 
-    def get_coupon_discount(self, obj):
+    def get_coupon_discount(self, obj) -> int:
         result = self._coupon_check(obj)
         return result.discount_amount if result and result.valid else 0
 
-    def get_coupon_error(self, obj):
+    def get_coupon_error(self, obj) -> str | None:
         result = self._coupon_check(obj)
         return result.error if result and not result.valid else None

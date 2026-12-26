@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.images import image_variant_url
@@ -20,7 +21,7 @@ class FlashSaleProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = ("id", "name", "slug", "price", "thumbnail_url")
 
-    def get_thumbnail_url(self, obj):
+    def get_thumbnail_url(self, obj) -> str | None:
         # Flash-sale product cards are card-sized -> MEDIUM variant.
         request = self.context.get("request")
         if not request:
@@ -50,6 +51,7 @@ class ActiveFlashSaleSerializer(serializers.ModelSerializer):
             "products",
         )
 
+    @extend_schema_field(FlashSaleProductSerializer(many=True))
     def get_products(self, obj):
         preview = obj.products.order_by("id")[:PRODUCT_PREVIEW_LIMIT]
         return FlashSaleProductSerializer(preview, many=True, context=self.context).data

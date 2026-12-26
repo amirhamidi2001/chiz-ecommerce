@@ -28,6 +28,7 @@ from notifications.models import NotificationTemplate
 from notifications.services import notify
 from promotions.services import issue_welcome_coupon
 
+from . import schema
 from .lockout import is_locked_out, lockout_response, reset_failures
 from .models import NewsletterSubscriber, Referral
 from .serializers import (
@@ -145,6 +146,7 @@ def _send_password_reset_email(user, request):
 # ─── Register ─────────────────────────────────────────────────────────────────
 
 
+@schema.register
 class RegisterView(APIView):
     """
     Body: { email, first_name, last_name, password, referral_code? }
@@ -236,6 +238,7 @@ def _reward_referrer(referral, new_user):
         )
 
 
+@schema.referral
 class ReferralInfoView(APIView):
     """
     GET → { referral_code, referral_link, referrals_count } for the signed-in
@@ -259,6 +262,7 @@ class ReferralInfoView(APIView):
 # ─── Login ────────────────────────────────────────────────────────────────────
 
 
+@schema.login
 class LoginView(TokenObtainPairView):
     """
     Body: { email, password }
@@ -312,6 +316,7 @@ class LoginView(TokenObtainPairView):
 # ─── Current user  ←  NEW  ───────────────────────────────────────────────────
 
 
+@schema.current_user
 class CurrentUserView(APIView):
     """
     GET /api/auth/user/
@@ -362,6 +367,7 @@ class ProfileView(generics.RetrieveUpdateAPIView):
 # ─── Change password ──────────────────────────────────────────────────────────
 
 
+@schema.change_password
 class ChangePasswordView(APIView):
     """
     POST /api/auth/change-password/
@@ -385,6 +391,7 @@ class ChangePasswordView(APIView):
 # ─── Password reset request ───────────────────────────────────────────────────
 
 
+@schema.password_reset
 class PasswordResetRequestView(APIView):
     """
     Body: { email }
@@ -417,6 +424,7 @@ class PasswordResetRequestView(APIView):
 # ─── Password reset confirm ───────────────────────────────────────────────────
 
 
+@schema.password_reset_confirm
 class PasswordResetConfirmView(APIView):
     """
     Body: { uid, token, new_password, confirm_password }
@@ -441,6 +449,7 @@ class PasswordResetConfirmView(APIView):
 # ─── OTP request ────────────────────────────────────────────────────────────────
 
 
+@schema.otp_request
 class OTPRequestView(APIView):
     """
     POST /api/auth/otp/request/
@@ -492,6 +501,7 @@ class OTPRequestView(APIView):
 # ─── OTP verify ─────────────────────────────────────────────────────────────────
 
 
+@schema.otp_verify
 class OTPVerifyView(APIView):
     """
     POST /api/auth/otp/verify/
@@ -565,6 +575,7 @@ class OTPVerifyView(APIView):
 # ─── Newsletter (guest capture) ─────────────────────────────────────────────────
 
 
+@schema.newsletter_subscribe
 class NewsletterSubscribeView(APIView):
     """
     POST /api/auth/newsletter/subscribe/
@@ -610,6 +621,7 @@ class NewsletterSubscribeView(APIView):
         return Response({"detail": _("Subscribed.")}, status=status.HTTP_200_OK)
 
 
+@schema.newsletter_unsubscribe
 class NewsletterUnsubscribeView(APIView):
     """
     POST /api/auth/newsletter/unsubscribe/

@@ -45,6 +45,8 @@ Alert-rule limits differ by Sentry plan: check yours allows these.
 
 ## When "possible outage" fires
 
+**Follow [payment-gateway-outage.md](payment-gateway-outage.md).** The steps below are only a summary.
+
 1. Open the event, then the Issues list filtered by `payment_alert:verification_failed` and the
    same `gateway`. Look at `gateway_unreachable` and `gateway_error`.
 2. Check the gateway's status page and merchant panel.

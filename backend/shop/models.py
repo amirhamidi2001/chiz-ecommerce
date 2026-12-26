@@ -472,7 +472,7 @@ class Product(WebPConversionMixin, models.Model):
         )
 
     @property
-    def discount_percent(self):
+    def discount_percent(self) -> int | None:
         if self.original_price and self.original_price > self.price:
             return round((1 - self.price / self.original_price) * 100)
         return 0

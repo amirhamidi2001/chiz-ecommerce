@@ -38,7 +38,7 @@ from shop.models import Brand, Category, Product, ProductVariant, Review, StockM
 from shop.serializers import ProductVariantSerializer
 from shop.services import refresh_product_review_stats
 
-from . import product_import, services
+from . import product_import, schema, services
 from .filters import (
     AdminCategoryFilter,
     AdminCommentFilter,
@@ -100,6 +100,7 @@ class DashboardPagination(PageNumberPagination):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+@schema.profile
 class ProfileView(APIView):
     """
     GET  /dashboard/profile/  — return the authenticated user's profile.
@@ -123,6 +124,7 @@ class ProfileView(APIView):
         return Response(ProfileSerializer(profile, context={"request": request}).data)
 
 
+@schema.avatar
 class AvatarUploadView(APIView):
     """POST /dashboard/profile/upload-avatar/ — replace the user's avatar."""
 
@@ -144,6 +146,7 @@ class AvatarUploadView(APIView):
         )
 
 
+@schema.change_password
 class ChangePasswordView(APIView):
     """POST /dashboard/change-password/ — change the authenticated user's password."""
 
@@ -158,6 +161,7 @@ class ChangePasswordView(APIView):
         return Response({"detail": _("Password changed successfully.")})
 
 
+@schema.notification_settings
 class NotificationSettingsView(APIView):
     """
     GET   /dashboard/notifications/ — get notification preferences.
@@ -180,6 +184,7 @@ class NotificationSettingsView(APIView):
         return Response(serializer.data)
 
 
+@schema.summary
 class UserSummaryView(APIView):
     """GET /dashboard/summary/ — dashboard summary cards."""
 
@@ -202,6 +207,8 @@ class AddressViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return Address.objects.none()
         return Address.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
@@ -213,6 +220,7 @@ class AddressViewSet(viewsets.ModelViewSet):
         return obj
 
 
+@schema.wishlist
 class WishlistViewSet(viewsets.ModelViewSet):
     """
     Wishlist management — open to guests (session-based) as well as
@@ -230,6 +238,8 @@ class WishlistViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "delete", "head", "options"]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return Wishlist.objects.none()
         return Wishlist.objects.filter(
             **get_wishlist_owner_kwargs(self.request)
         ).select_related("product", "product__category", "product__brand")
@@ -391,6 +401,8 @@ class UserOrderViewSet(viewsets.ReadOnlyModelViewSet):
     ordering = ["-created_at"]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return Order.objects.none()
         return (
             Order.objects.filter(user=self.request.user)
             .select_related("shipment")
@@ -421,6 +433,8 @@ class UserPaymentHistoryView(generics.ListAPIView):
     serializer_class = UserPaymentTransactionSerializer
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # OpenAPI generation
+            return PaymentTransaction.objects.none()
         return (
             PaymentTransaction.objects.filter(order__user=self.request.user)
             .select_related("order")
@@ -456,6 +470,7 @@ class UserReviewViewSet(viewsets.ModelViewSet):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+@schema.overview
 class AdminOverviewView(APIView):
     """
     GET /dashboard/admin/overview/ — full analytics overview.
@@ -492,6 +507,7 @@ class AdminOverviewView(APIView):
         return Response(data)
 
 
+@schema.funnel
 class AdminConversionFunnelView(APIView):
     """
     GET /dashboard/admin/conversion-funnel/ — carts, orders created, orders paid.
@@ -530,6 +546,7 @@ def _report_range(request):
     )
 
 
+@schema.revenue
 class AdminRevenueStatsView(APIView):
     """
     GET /dashboard/admin/revenue-stats/ — detailed revenue chart data.
@@ -590,6 +607,7 @@ class _AdminTopReportView(APIView):
         return Response({self.result_key: self.report(limit, start, end)})
 
 
+@schema.top_products
 class AdminTopProductsView(_AdminTopReportView):
     """GET /dashboard/admin/top-products/ — best sellers by product."""
 
@@ -599,6 +617,7 @@ class AdminTopProductsView(_AdminTopReportView):
         return services.get_top_products(limit, start, end)
 
 
+@schema.top_variants
 class AdminTopVariantsView(_AdminTopReportView):
     """GET /dashboard/admin/top-variants/ — best sellers by variant (SKU)."""
 
@@ -608,6 +627,7 @@ class AdminTopVariantsView(_AdminTopReportView):
         return services.get_top_variants(limit, start, end)
 
 
+@schema.user_stats
 class AdminUserStatsView(APIView):
     """GET /dashboard/admin/user-stats/ — user analytics."""
 
@@ -617,6 +637,7 @@ class AdminUserStatsView(APIView):
         return Response(services.get_user_stats())
 
 
+@schema.product_stats
 class AdminProductStatsView(APIView):
     """GET /dashboard/admin/product-stats/ — product analytics."""
 
@@ -674,6 +695,7 @@ class _AdminInventoryListView(APIView):
         )
 
 
+@schema.low_stock
 class AdminLowStockView(_AdminInventoryListView):
     """GET /dashboard/admin/inventory/low-stock/"""
 
@@ -684,6 +706,7 @@ class AdminLowStockView(_AdminInventoryListView):
         return services.get_low_stock_variants(limit)
 
 
+@schema.out_of_stock
 class AdminOutOfStockView(_AdminInventoryListView):
     """GET /dashboard/admin/inventory/out-of-stock/"""
 
@@ -694,6 +717,7 @@ class AdminOutOfStockView(_AdminInventoryListView):
         return services.get_out_of_stock_variants(limit)
 
 
+@schema.near_expiry
 class AdminNearExpiryView(_AdminInventoryListView):
     """
     GET /dashboard/admin/inventory/near-expiry/?days=90
@@ -720,6 +744,7 @@ class AdminNearExpiryView(_AdminInventoryListView):
         return services.get_near_expiry_variants(days, limit)
 
 
+@schema.expired
 class AdminExpiredView(_AdminInventoryListView):
     """
     GET /dashboard/admin/inventory/expired/
@@ -737,6 +762,7 @@ class AdminExpiredView(_AdminInventoryListView):
         return services.get_expired_still_active_variants(limit)
 
 
+@schema.coupon_usage
 class AdminCouponUsageView(APIView):
     """
     GET /dashboard/admin/promotions/coupon-usage/?limit=50
@@ -762,6 +788,7 @@ class AdminCouponUsageView(APIView):
         )
 
 
+@schema.bulk_price
 class BulkPriceUpdateView(APIView):
     """
     POST /dashboard/admin/products/bulk-price-update/
@@ -891,6 +918,7 @@ class BulkPriceUpdateView(APIView):
         )
 
 
+@schema.bulk_import
 class BulkProductImportView(APIView):
     """
     POST /dashboard/admin/products/bulk-import/   (multipart: file, dry_run)
@@ -945,6 +973,7 @@ class BulkProductImportView(APIView):
         )
 
 
+@schema.import_template
 class ProductImportTemplateView(APIView):
     """
     GET /dashboard/admin/products/import-template/?file_type=csv|xlsx
@@ -983,6 +1012,7 @@ class ProductImportTemplateView(APIView):
         return response
 
 
+@schema.adjust_stock
 class AdminVariantAdjustStockView(APIView):
     """POST /dashboard/admin/variants/{id}/adjust-stock/"""
 
@@ -1173,6 +1203,7 @@ class XLSXPassthroughRenderer(BaseRenderer):
         return JSONRenderer().render(data, accepted_media_type, renderer_context)
 
 
+@schema.bulk_export
 class BulkProductExportView(APIView):
     """
     GET /dashboard/admin/products/bulk-export/?format=csv|xlsx   (default csv)
@@ -1313,6 +1344,7 @@ class BulkProductExportView(APIView):
         return response
 
 
+@schema.admin_orders
 class AdminOrderViewSet(viewsets.ModelViewSet):
     """
     Admin order management.
@@ -1458,6 +1490,7 @@ class AdminOrderViewSet(viewsets.ModelViewSet):
         return response
 
 
+@schema.admin_reviews
 class AdminReviewViewSet(viewsets.ModelViewSet):
     """
     Admin review moderation queue.
@@ -1663,6 +1696,7 @@ class AdminBlogCommentViewSet(viewsets.ModelViewSet):
 # ─── Admin: Coupons ────────────────────────────────────────────────────────────
 
 
+@schema.admin_coupons
 class AdminCouponViewSet(viewsets.ModelViewSet):
     """
     Admin CRUD for coupons.
